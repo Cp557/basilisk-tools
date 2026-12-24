@@ -1,7 +1,7 @@
 # Orbit-Propagation Results
 
 The reference scenario compares point-mass and degree-2 J2 Earth gravity using
-the same initial osculating orbit and Basilisk 2.11.1.
+the same initial osculating orbit and Basilisk 2.12.2.
 
 ## Configuration
 

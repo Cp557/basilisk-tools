@@ -112,6 +112,6 @@ changing the code.
 ## Scope and limitations
 
 Scenarios are trusted local code. Deep inspection and semantic verification
-require the optional scenario contract. V1 targets Basilisk 2.11.1 and does not
+require the optional scenario contract. V1 targets Basilisk 2.12.2 and does not
 infer units, frames, telemetry, or physical correctness. Vizard is installed
 separately.
