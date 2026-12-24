@@ -1,6 +1,6 @@
 ---
 name: basilisk
-description: Build, inspect, run, verify, and debug AVS Basilisk spacecraft simulations. Use for Basilisk scenarios, architecture, messages, telemetry, orbital dynamics, or Basilisk Tools CLI output.
+description: Build, inspect, run, verify, and debug AVS Basilisk spacecraft simulations. Use for Basilisk scenarios, architecture, messages, telemetry, orbital dynamics, attitude dynamics, or Basilisk Tools CLI output.
 ---
 
 # Basilisk
@@ -18,6 +18,8 @@ Read only what the task needs:
   instrumenting a scenario
 - [orbit-propagation.md](references/orbit-propagation.md): initial conditions,
   gravity, elements, and perturbations
+- [attitude-dynamics.md](references/attitude-dynamics.md): turning, reaction
+  wheels, magnetic torque bars, thrusters, and joined spacecraft
 - [telemetry.md](references/telemetry.md): recording, exporting, and diagnosing
   simulation data
 - [verification.md](references/verification.md): checks, tolerances, and claims

@@ -1,0 +1,488 @@
+"""Run the claims in the skill's attitude-dynamics.md and telemetry.md on Basilisk."""
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from Basilisk.architecture import messaging
+from Basilisk.fswAlgorithms import mrpFeedback, rwMotorTorque
+from Basilisk.simulation import (
+    MtbEffector,
+    constraintDynamicEffector,
+    extForceTorque,
+    facetSRPDynamicEffector,
+    magneticFieldCenteredDipole,
+    magneticFieldWMM,
+    radiationPressure,
+    reactionWheelStateEffector,
+    spacecraft,
+    thrusterDynamicEffector,
+)
+from Basilisk.utilities import (
+    RigidBodyKinematics,
+    SimulationBaseClass,
+    macros,
+    orbitalMotion,
+    simIncludeGravBody,
+)
+from Basilisk.utilities.supportDataTools.dataFetcher import DataFile, get_path
+
+MASS_KG = 50.0
+INERTIA = np.diag([4.0, 5.0, 6.0])
+ROTOR = 0.05
+WHEEL_TORQUE_NM = 0.02
+SKEW_AXES = np.array([[1.0, 0.0, 0.0], [0.6, 0.8, 0.0], [0.0, 0.6, 0.8]])
+AU_M = 149_597_870_700.0
+LIGHT_M_S = 299_792_458.0
+
+
+def make_craft(mass=MASS_KG, inertia=INERTIA, **initial):
+    craft = spacecraft.Spacecraft()
+    craft.hub.mHub = mass
+    craft.hub.IHubPntBc_B = inertia.tolist()
+    for name, value in initial.items():
+        setattr(craft.hub, name, list(value))
+    return craft
+
+
+def make_simulation(step_s, *modules):
+    """Schedule modules in order in one task."""
+    simulation = SimulationBaseClass.SimBaseClass()
+    process = simulation.CreateNewProcess("process")
+    process.addTask(simulation.CreateNewTask("task", macros.sec2nano(step_s)))
+    for place, module in enumerate(modules):
+        simulation.AddModelToTask("task", module, 100 - place)
+    simulation.InitializeSimulation()
+    return simulation
+
+
+def fly(simulation, until_s):
+    simulation.ConfigureStopTime(macros.sec2nano(until_s))
+    simulation.ExecuteSimulation()
+
+
+def state_of(craft):
+    """Copy the spacecraft's state out of its live message."""
+    state = craft.scStateOutMsg.read()
+    names = ("r_BN_N", "v_BN_N", "sigma_BN", "omega_BN_B")
+    return SimpleNamespace(**{name: np.array(getattr(state, name)) for name in names})
+
+
+def angle_deg(one, other):
+    """Return the rotation angle between two attitudes, accurate when small."""
+    turn = (
+        RigidBodyKinematics.MRP2C(one.sigma_BN)
+        @ RigidBodyKinematics.MRP2C(other.sigma_BN).T
+    )
+    sine = np.linalg.norm((turn - turn.T)[[0, 0, 1], [1, 2, 2]]) / 2
+    return np.degrees(np.arctan2(sine, (np.trace(turn) - 1) / 2))
+
+
+# Scheduling and messages
+
+
+def test_read_returns_a_live_view() -> None:
+    craft = make_craft(v_CN_NInit=[3.0, 0.0, 0.0])
+    simulation = make_simulation(1.0, craft)
+    fly(simulation, 1.0)
+    payload = craft.scStateOutMsg.read()
+    assert payload.r_BN_N[0] == pytest.approx(3.0)
+    fly(simulation, 2.0)
+    assert payload.r_BN_N[0] == pytest.approx(6.0)
+
+
+def fly_wheel(*, order="effector first", duration_s=10.0, model="BalancedWheels"):
+    craft = make_craft()
+    wheels = reactionWheelStateEffector.ReactionWheelStateEffector()
+    wheel = reactionWheelStateEffector.RWConfigPayload()
+    wheel.gsHat_B, wheel.w2Hat0_B, wheel.w3Hat0_B = [0, 0, 1], [1, 0, 0], [0, 1, 0]
+    wheel.rWB_B = [0.0, 0.0, 0.0]
+    wheel.Js, wheel.Jt, wheel.Jg, wheel.mass = ROTOR, ROTOR / 2, ROTOR / 2, 2.0
+    wheel.Omega = 100.0
+    wheel.RWModel = getattr(messaging, model)
+    wheels.addReactionWheel(wheel)
+    craft.addStateEffector(wheels)
+    command = messaging.ArrayMotorTorqueMsg()
+    wheels.rwMotorCmdInMsg.subscribeTo(command)
+    modules = {
+        "effector first": (wheels, craft),
+        "spacecraft first": (craft, wheels),
+        "effector unscheduled": (craft,),
+    }[order]
+    simulation = make_simulation(0.1, *modules)
+    fly(simulation, 0.0)
+    command.write(messaging.ArrayMotorTorqueMsgPayload(motorTorque=[WHEEL_TORQUE_NM]))
+    fly(simulation, duration_s)
+    return SimpleNamespace(
+        rate=state_of(craft).omega_BN_B[2],
+        speed=wheels.rwSpeedOutMsg.read().wheelSpeeds[0],
+        mass=craft.dynManager.getPropertyReference("m_SC")[0][0],
+    )
+
+
+def test_effectors_must_be_scheduled_before_the_spacecraft() -> None:
+    on_time = fly_wheel(duration_s=1.0).rate
+    assert fly_wheel(order="spacecraft first", duration_s=1.0).rate == pytest.approx(
+        0.9 * on_time
+    )
+    assert fly_wheel(order="effector unscheduled").rate == 0.0
+
+
+# Reaction wheels
+
+
+def test_hub_carries_a_balanced_rotor_and_speed_is_relative_to_it() -> None:
+    result = fly_wheel()
+    impulse = WHEEL_TORQUE_NM * 10.0
+    assert result.rate == pytest.approx(-impulse / (INERTIA[2, 2] - ROTOR))
+    assert ROTOR * (result.speed + result.rate) == pytest.approx(100 * ROTOR + impulse)
+
+
+def test_only_fully_coupled_wheels_add_their_mass() -> None:
+    masses = {
+        model: fly_wheel(model=model, duration_s=0.1).mass
+        for model in ("BalancedWheels", "JitterSimple", "JitterFullyCoupled")
+    }
+    assert masses == {
+        "BalancedWheels": MASS_KG,
+        "JitterSimple": MASS_KG,
+        "JitterFullyCoupled": MASS_KG + 2.0,
+    }
+
+
+def test_wheel_axes_are_listed_one_after_another() -> None:
+    wanted = np.array([0.1, 0.2, 0.3])
+    config = messaging.RWArrayConfigMsgPayload(
+        numRW=3, GsMatrix_B=SKEW_AXES.ravel().tolist(), JsList=[ROTOR] * 3, uMax=[1] * 3
+    )
+    config_message = messaging.RWArrayConfigMsg().write(config)
+    request = messaging.CmdTorqueBodyMsg().write(
+        messaging.CmdTorqueBodyMsgPayload(torqueRequestBody=wanted.tolist())
+    )
+    mapping = rwMotorTorque.rwMotorTorque()
+    mapping.controlAxes_B = np.eye(3).ravel().tolist()
+    mapping.rwParamsInMsg.subscribeTo(config_message)
+    mapping.vehControlInMsg.subscribeTo(request)
+    fly(make_simulation(0.1, mapping), 0.1)
+    motors = np.array(mapping.rwMotorTorqueOutMsg.read().motorTorque[:3])
+    assert -motors @ SKEW_AXES == pytest.approx(wanted)
+
+
+# Magnetic torque bars
+
+
+def make_bars(craft, matrix, dipoles, field_message):
+    bars = MtbEffector.MtbEffector()
+    count = len(dipoles)
+    bars.mtbParamsInMsg.subscribeTo(
+        messaging.MTBArrayConfigMsg().write(
+            messaging.MTBArrayConfigMsgPayload(
+                numMTB=count, maxMtbDipoles=[10.0] * count, GtMatrix_B=matrix
+            )
+        )
+    )
+    bars.mtbCmdInMsg.subscribeTo(
+        messaging.MTBCmdMsg().write(messaging.MTBCmdMsgPayload(mtbDipoleCmds=dipoles))
+    )
+    bars.magInMsg.subscribeTo(field_message)
+    craft.addDynamicEffector(bars)
+    return bars
+
+
+def test_torque_bar_axes_are_row_major() -> None:
+    field, dipoles = [2e-5, -1e-5, 3e-5], [1.0, 2.0, 3.0]
+    message = messaging.MagneticFieldMsg().write(
+        messaging.MagneticFieldMsgPayload(magField_N=field)
+    )
+    craft = make_craft()
+    bars = make_bars(craft, SKEW_AXES.T.ravel().tolist(), dipoles, message)
+    fly(make_simulation(0.1, bars, craft), 0.1)
+    torque = INERTIA @ state_of(craft).omega_BN_B / 0.1
+    assert torque == pytest.approx(np.cross(dipoles @ SKEW_AXES, field), rel=1e-5)
+
+
+def world_field(year=2026.5, path=None):
+    field = magneticFieldWMM.MagneticFieldWMM()
+    field.configureWMMFile(str(path or get_path(DataFile.MagneticFieldData.WMM)))
+    if year is not None:
+        field.epochDateFractionalYear = year
+    return field
+
+
+def fly_magnetic(step_s, duration_s, *, dipole=5.0, field=None, sigma=0.0):
+    """Tumble a small satellite in low orbit; return its state and the field."""
+    bodies = simIncludeGravBody.gravBodyFactory()
+    earth = bodies.createEarth()
+    earth.isCentralBody = True
+    orbit = orbitalMotion.ClassicElements()
+    orbit.a, orbit.e, orbit.i = 6_900_000.0, 0.001, 1.7
+    orbit.Omega, orbit.omega, orbit.f = 0.8, 0.3, 0.2
+    position, velocity = orbitalMotion.elem2rv(earth.mu, orbit)
+    craft = make_craft(
+        10.0,
+        INERTIA / 10,
+        r_CN_NInit=position,
+        v_CN_NInit=velocity,
+        omega_BN_BInit=[0.01, -0.02, 0.015],
+        sigma_BNInit=[sigma, 0.0, 0.0],
+    )
+    bodies.addBodiesTo(craft)
+    field = field or world_field()
+    field.addSpacecraftToModel(craft.scStateOutMsg)
+    bars = make_bars(craft, [0.6, 0.8, 0.0], [dipole], field.envOutMsgs[0])
+    fly(make_simulation(step_s, field, bars, craft), duration_s)
+    return state_of(craft), np.array(field.envOutMsgs[0].read().magField_N)
+
+
+def test_a_held_field_converges_in_proportion_to_the_step() -> None:
+    reference, _ = fly_magnetic(0.02, 300.0)
+    coarse, fine = (
+        angle_deg(fly_magnetic(step, 300.0)[0], reference) for step in (1.0, 0.5)
+    )
+    assert coarse / fine == pytest.approx(2.0, rel=0.1)
+
+
+def test_world_magnetic_model_defaults_to_2019() -> None:
+    _, default = fly_magnetic(1.0, 1.0, field=world_field(year=None))
+    _, start_of_2019 = fly_magnetic(1.0, 1.0, field=world_field(year=2019.0))
+    _, now = fly_magnetic(1.0, 1.0)
+    assert default == pytest.approx(start_of_2019, rel=1e-6)
+    assert np.linalg.norm(default - now) > 1e-7
+
+
+def test_world_magnetic_model_takes_its_degree_from_the_file(tmp_path) -> None:
+    lines = get_path(DataFile.MagneticFieldData.WMM).read_text().splitlines()
+    terms = [line for line in lines[1:] if line.strip() and line[:4] != "9999"]
+    assert max(int(line.split()[0]) for line in terms) == 12
+    extra = [f" 13 {m:2d} {0 if m else 5000:9.1f}" + "      0.0" * 3 for m in range(14)]
+    path = tmp_path / "degree13.COF"
+    path.write_text("\n".join([lines[0], *terms, *extra, *["9" * 48] * 2]) + "\n")
+    _, higher = fly_magnetic(1.0, 1.0, field=world_field(path=path))
+    _, shipped = fly_magnetic(1.0, 1.0)
+    assert np.linalg.norm(higher - shipped) > 1e-6
+
+
+def test_centered_dipole_differs_from_the_world_magnetic_model() -> None:
+    dipole = magneticFieldCenteredDipole.MagneticFieldCenteredDipole()
+    # WMM2025's degree-1 terms (T) and reference radius (m).
+    dipole.g10, dipole.g11, dipole.h11 = -29351.8e-9, -1410.8e-9, 4545.4e-9
+    dipole.planetRadius = 6_371_200.0
+    _, simple = fly_magnetic(1.0, 600.0, field=dipole)
+    _, full = fly_magnetic(1.0, 600.0)
+    assert np.linalg.norm(simple - full) > 0.1 * np.linalg.norm(full)
+
+
+def test_fixed_dipoles_grow_a_small_attitude_difference() -> None:
+    def gap(dipole):
+        pair = [
+            fly_magnetic(1.0, 2400.0, dipole=dipole, sigma=sigma)[0]
+            for sigma in (0.0, 1e-7)
+        ]
+        return angle_deg(*pair)
+
+    assert gap(5.0) > 20 * gap(0.0)
+
+
+# Thrusters
+
+
+def make_thruster(craft, position=(0.0, 0.0, 0.0)):
+    """Add a 1 N thruster along x; return it and its command message."""
+    config = thrusterDynamicEffector.THRSimConfig()
+    config.thrLoc_B = [[x] for x in position]
+    config.thrDir_B = [[1.0], [0.0], [0.0]]
+    config.MaxThrust, config.steadyIsp = 1.0, 200.0
+    thrusters = thrusterDynamicEffector.ThrusterDynamicEffector()
+    thrusters.addThruster(config)
+    craft.addDynamicEffector(thrusters)
+    command = messaging.THRArrayOnTimeCmdMsg()
+    thrusters.cmdsInMsg.subscribeTo(command)
+    return thrusters, command
+
+
+def pulse(simulation, command, on_s, step_s, *, each_step, stamped=True):
+    """Command a pulse at the start, whole or one step at a time."""
+    whole = round(on_s / step_s)
+    on_times = [step_s] * whole + [0.0] if each_step else [on_s]
+    for index, on_time in enumerate(on_times):
+        now = index * macros.sec2nano(step_s)
+        simulation.ConfigureStopTime(now)
+        simulation.ExecuteSimulation()
+        payload = messaging.THRArrayOnTimeCmdMsgPayload(OnTimeRequest=[on_time])
+        command.write(payload, now if stamped else 0)
+
+
+def impulse(on_s, **how):
+    craft = make_craft()
+    thrusters, command = make_thruster(craft)
+    simulation = make_simulation(0.1, thrusters, craft)
+    pulse(simulation, command, on_s, 0.1, **how)
+    fly(simulation, 2.0)
+    return state_of(craft).v_BN_N[0] * MASS_KG
+
+
+def test_a_pulse_can_leak_a_sixth_of_a_step() -> None:
+    assert impulse(1.0, each_step=False) == pytest.approx(1.0 + 0.1 / 6)
+    assert impulse(1.0, each_step=True) == pytest.approx(1.0)
+
+
+def test_a_pulse_ending_inside_a_step_is_rounded() -> None:
+    assert impulse(0.13, each_step=False) == pytest.approx(0.1 + 0.1 / 6)
+
+
+def test_thruster_commands_with_a_repeated_time_are_ignored() -> None:
+    ignored = impulse(1.0, each_step=True, stamped=False)
+    assert ignored == pytest.approx(0.1 + 0.1 / 6)
+
+
+# Joined spacecraft
+
+
+def fly_joined(
+    step_s,
+    duration_s,
+    *,
+    sync=True,
+    twist_nm=0.0,
+    spin=(0.0, 0.0, 0.0),
+    status=1,
+    pulse_each_step=None,
+):
+    """Fly two spacecraft joined at one point; return both states."""
+    first = make_craft()
+    second = make_craft(
+        30.0,
+        np.diag([1.0, 2.0, 3.0]),
+        r_CN_NInit=[1.0, 0.0, 0.0],
+        omega_BN_BInit=spin,
+    )
+    joint = constraintDynamicEffector.ConstraintDynamicEffector()
+    joint.setR_P1B1_B1([0.5, 0.0, 0.0])
+    joint.setR_P2B2_B2([-0.5, 0.0, 0.0])
+    joint.setR_P2P1_B1Init([0.0, 0.0, 0.0])
+    joint.setK_d(1000.0)
+    joint.setC_d(200.0)
+    joint.setK_a(8.0)
+    joint.setC_a(8.0)
+    joint.effectorStatusInMsg.subscribeTo(
+        messaging.DeviceStatusMsg().write(
+            messaging.DeviceStatusMsgPayload(deviceStatus=status)
+        )
+    )
+    twists = []
+    for craft, torque in ((first, twist_nm), (second, -twist_nm)):
+        craft.addDynamicEffector(joint)
+        twist = extForceTorque.ExtForceTorque()
+        twist.extTorquePntB_B = [0.0, 0.0, torque]
+        craft.addDynamicEffector(twist)
+        twists.append(twist)
+    if sync:
+        first.syncDynamicsIntegration(second)
+    thrusters, command = make_thruster(first, (0.0, 0.3, 0.0))
+    simulation = make_simulation(step_s, thrusters, *twists, first, second, joint)
+    if pulse_each_step is not None:
+        pulse(simulation, command, 1.0, step_s, each_step=pulse_each_step)
+    fly(simulation, duration_s)
+    return state_of(first), state_of(second)
+
+
+def test_joined_spacecraft_need_synced_integration() -> None:
+    def momentum(sync):
+        first, second = fly_joined(0.01, 2.0, sync=sync, spin=(0.0, 0.02, 0.05))
+        return np.linalg.norm(MASS_KG * first.v_BN_N + 30.0 * second.v_BN_N)
+
+    # The second hub starts at rest, so the pair has no linear momentum.
+    assert momentum(sync=True) < 1e-12
+    assert momentum(sync=False) > 1e-3
+
+
+@pytest.mark.parametrize("status", [1, 0])
+def test_joint_twists_four_times_its_gain_and_ignores_status(status) -> None:
+    states = fly_joined(0.02, 60.0, twist_nm=0.01, status=status)
+    assert np.radians(angle_deg(*states)) == pytest.approx(4 * 0.01 / 8.0, rel=1e-3)
+
+
+def test_joint_error_comes_from_the_pulse_not_the_joint() -> None:
+    reference = fly_joined(0.0025, 2.0, pulse_each_step=True)[1].r_BN_N
+
+    def error(step_s, each_step):
+        _, second = fly_joined(step_s, 2.0, pulse_each_step=each_step)
+        return np.linalg.norm(second.r_BN_N - reference)
+
+    assert error(0.02, False) / error(0.01, False) == pytest.approx(2.0, rel=0.1)
+    assert error(0.02, True) < 1e-4 * error(0.02, False)
+
+
+def test_a_step_too_long_for_the_joint_fails() -> None:
+    _, second = fly_joined(0.1, 5.0, spin=(0.0, 0.02, 0.05))
+    assert not np.isfinite(second.r_BN_N).all()
+
+
+# Control and attitude
+
+
+def feedback_torque(duration_s, integral_gain):
+    sigma, gain, damping = 0.01, 2.0, 3.0
+    control = mrpFeedback.mrpFeedback()
+    control.K, control.P, control.Ki = gain, damping, integral_gain
+    control.integralLimit = 1e3
+    control.vehConfigInMsg.subscribeTo(
+        messaging.VehicleConfigMsg().write(
+            messaging.VehicleConfigMsgPayload(ISCPntB_B=INERTIA.ravel().tolist())
+        )
+    )
+    control.guidInMsg.subscribeTo(
+        messaging.AttGuidMsg().write(
+            messaging.AttGuidMsgPayload(sigma_BR=[sigma, 0.0, 0.0])
+        )
+    )
+    fly(make_simulation(1.0, control), duration_s)
+    return control.cmdTorqueOutMsg.read().torqueRequestBody[0]
+
+
+def test_mrp_feedback_gains_act_on_a_quarter_of_the_angle() -> None:
+    angle = 4 * np.arctan(0.01)
+    assert feedback_torque(1.0, -1.0) == pytest.approx(-2.0 / 4 * angle, rel=1e-3)
+    grown = feedback_torque(11.0, 0.1) - feedback_torque(1.0, 0.1)
+    assert grown == pytest.approx(-3.0 * 0.1 * 2.0 * 0.01 * 10.0)
+
+
+def test_recorded_mrps_jump_past_half_a_turn() -> None:
+    craft = make_craft(omega_BN_BInit=[0.0, 0.0, 0.5])
+    simulation = make_simulation(0.1, craft)
+    fly(simulation, 6.2)
+    before = state_of(craft)
+    fly(simulation, 6.4)
+    after = state_of(craft)
+    assert before.sigma_BN[2] > 0.9
+    assert after.sigma_BN[2] < -0.9
+    assert angle_deg(before, after) == pytest.approx(np.degrees(0.1))
+
+
+# Sunlight
+
+
+@pytest.mark.parametrize(
+    ("model", "flux_w_m2"), [("facets", 1368.0), ("cannonball", 1361.0)]
+)
+def test_sunlight_models_use_different_solar_flux(model, flux_w_m2) -> None:
+    sun = messaging.SpicePlanetStateMsg().write(
+        messaging.SpicePlanetStateMsgPayload(PositionVector=[AU_M, 0.0, 0.0])
+    )
+    craft = make_craft()
+    if model == "facets":
+        light = facetSRPDynamicEffector.FacetSRPDynamicEffector()
+        light.setNumFacets(1)
+        light.addFacet(
+            1.0, np.eye(3).tolist(), [1.0, 0.0, 0.0], [0.0] * 3, [0.0] * 3, 0.0, 0.0
+        )
+        light.sunInMsg.subscribeTo(sun)
+    else:
+        light = radiationPressure.RadiationPressure()
+        light.setUseCannonballModel()
+        light.area, light.coefficientReflection = 1.0, 1.0
+        light.sunEphmInMsg.subscribeTo(sun)
+    craft.addDynamicEffector(light)
+    fly(make_simulation(1.0, light, craft), 1.0)
+    force = -state_of(craft).v_BN_N[0] * MASS_KG
+    assert force * LIGHT_M_S == pytest.approx(flux_w_m2, rel=1e-6)

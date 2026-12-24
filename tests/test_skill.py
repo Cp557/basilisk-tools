@@ -30,7 +30,7 @@ def test_every_local_skill_reference_resolves() -> None:
     text = SKILL_PATH.read_text(encoding="utf-8")
     local_links = re.findall(r"\]\((references/[^)]+)\)", text)
 
-    assert len(local_links) == 6
+    assert len(local_links) == 7
     assert all((SKILL_DIR / link).is_file() for link in local_links)
 
 
