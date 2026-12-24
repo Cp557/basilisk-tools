@@ -99,10 +99,14 @@ candidate.
 
 ## Documentation
 
+[REFERENCE.md](REFERENCE.md) is the technical reference for this repository: CLI
+contracts, result models, artifacts, and verification commands. Read it before
+changing the code.
+
 [Architecture](docs/architecture.md) · [Results](docs/orbit-results.md) ·
 [Demo](docs/demo.md) · [JSON examples](docs/example-output.md) ·
 [Vizard](docs/vizard.md) · [Skill installation](docs/skill-installation.md) ·
-[Technical reference](REFERENCE.md) · [Release checklist](docs/release-checklist.md) ·
+[Release checklist](docs/release-checklist.md) ·
 [MIT license](LICENSE)
 
 ## Scope and limitations

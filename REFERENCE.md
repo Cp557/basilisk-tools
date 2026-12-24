@@ -1,7 +1,8 @@
 # Basilisk Tools Technical Reference
 
 This file records the contracts and invariants a coding agent needs to change
-the repository safely. Public usage belongs in `README.md` and `docs/`.
+the repository safely. Update it in the same change as the code, and keep it
+short. Public usage belongs in `README.md` and `docs/`.
 
 ## Product boundary
 
