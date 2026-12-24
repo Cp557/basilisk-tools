@@ -17,7 +17,7 @@ short. Public usage belongs in `README.md` and `docs/`.
 - Distribution: `basilisk-tools`
 - Import package: `basilisk_tools`
 - CLI: `bsk`
-- Upstream Basilisk distribution: `bsk==2.11.1`
+- Upstream Basilisk distribution: `bsk==2.12.2`
 - Python target: 3.11 or newer
 - JSON schema: `schema_version: 1`
 
@@ -181,11 +181,14 @@ not live streaming.
 
 ## Skill
 
-`skills/basilisk/` is the canonical skill. Its entry point routes agents to six
+`skills/basilisk/` is the canonical skill. Its entry point routes agents to seven
 focused references. Installation links or copies this directory to:
 
 - Codex: `.agents/skills/basilisk`
 - Claude Code: `.claude/skills/basilisk`
+
+`tests/test_attitude_lessons.py` reruns the skill's attitude claims on the
+installed Basilisk. Update it with `references/attitude-dynamics.md`.
 
 See `docs/skill-installation.md`. Validate skill changes with the Agent Skills
 quick validator and `tests/test_skill.py`.
