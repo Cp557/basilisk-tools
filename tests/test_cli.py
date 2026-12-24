@@ -40,7 +40,7 @@ def test_doctor_reports_working_environment_as_json() -> None:
     report = json.loads(result.stdout)
     assert report["schema_version"] == 1
     assert report["ok"] is True
-    assert report["basilisk"]["version"] == "2.11.1"
+    assert report["basilisk"]["version"] == "2.12.2"
     assert report["python"]["executable"]
     assert report["required_dependencies"]
     assert report["optional_dependencies"]

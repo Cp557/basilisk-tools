@@ -42,7 +42,7 @@ def test_successful_run_preserves_logs_and_metadata(tmp_path: Path) -> None:
     assert metadata["scenario_path"] == str(scenario.resolve())
     assert metadata["scenario_sha256"] == expected_hash
     assert metadata["python_version"]
-    assert metadata["basilisk_version"] == "2.11.1"
+    assert metadata["basilisk_version"] == "2.12.2"
 
     stored_result = json.loads(Path(result.artifacts["result"]).read_text())
     assert stored_result == result.to_dict()

@@ -20,7 +20,7 @@ SCENES = (
         (
             (GREEN, "Basilisk Tools environment: ready"),
             (FOREGROUND, "Python: 3.11"),
-            (FOREGROUND, "Basilisk: 2.11.1"),
+            (FOREGROUND, "Basilisk: 2.12.2"),
             (FOREGROUND, "Basilisk Tools: 0.1.0"),
             (MUTED, "Deterministic environment evidence before simulation."),
         ),
