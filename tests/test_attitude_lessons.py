@@ -1,14 +1,19 @@
 """Run the claims in the skill's attitude-dynamics.md and telemetry.md on Basilisk."""
 
+import pkgutil
+from importlib import import_module
 from types import SimpleNamespace
 
+import Basilisk.simulation as simulation_package
 import numpy as np
 import pytest
-from Basilisk.architecture import messaging
+from Basilisk.architecture import bskLogging, messaging
 from Basilisk.fswAlgorithms import mrpFeedback, rwMotorTorque
 from Basilisk.simulation import (
+    GravityGradientEffector,
     MtbEffector,
     constraintDynamicEffector,
+    eclipse,
     extForceTorque,
     facetSRPDynamicEffector,
     magneticFieldCenteredDipole,
@@ -16,6 +21,7 @@ from Basilisk.simulation import (
     radiationPressure,
     reactionWheelStateEffector,
     spacecraft,
+    spinningBodyNDOFStateEffector,
     thrusterDynamicEffector,
 )
 from Basilisk.utilities import (
@@ -126,6 +132,28 @@ def test_effectors_must_be_scheduled_before_the_spacecraft() -> None:
         0.9 * on_time
     )
     assert fly_wheel(order="effector unscheduled").rate == 0.0
+
+
+@pytest.mark.parametrize(("run_first", "steps_acted"), [(True, 0), (False, 1)])
+def test_a_command_written_before_running_to_now_acts_a_step_early(
+    run_first, steps_acted
+) -> None:
+    craft = make_craft()
+    twist = extForceTorque.ExtForceTorque()
+    command = messaging.CmdTorqueBodyMsg()
+    twist.cmdTorqueInMsg.subscribeTo(command)
+    craft.addDynamicEffector(twist)
+    simulation = make_simulation(0.1, twist, craft)
+    fly(simulation, 0.9)
+    payload = messaging.CmdTorqueBodyMsgPayload(torqueRequestBody=[0.0, 0.0, 6.0])
+    if run_first:
+        fly(simulation, 1.0)
+        command.write(payload)
+    else:
+        command.write(payload)
+        fly(simulation, 1.0)
+    # The command is for 1.0 s, so nothing should have turned yet.
+    assert state_of(craft).omega_BN_B[2] == pytest.approx(0.1 * steps_acted)
 
 
 # Reaction wheels
@@ -286,15 +314,15 @@ def test_fixed_dipoles_grow_a_small_attitude_difference() -> None:
 # Thrusters
 
 
-def make_thruster(craft, position=(0.0, 0.0, 0.0)):
-    """Add a 1 N thruster along x; return it and its command message."""
+def make_thruster(carrier, position=(0, 0, 0), direction=(1, 0, 0), *, segment=()):
+    """Add a 1 N thruster to a craft or a chain's segment; return it and its command."""
     config = thrusterDynamicEffector.THRSimConfig()
-    config.thrLoc_B = [[x] for x in position]
-    config.thrDir_B = [[1.0], [0.0], [0.0]]
+    config.thrLoc_B = [[float(x)] for x in position]
+    config.thrDir_B = [[float(x)] for x in direction]
     config.MaxThrust, config.steadyIsp = 1.0, 200.0
     thrusters = thrusterDynamicEffector.ThrusterDynamicEffector()
     thrusters.addThruster(config)
-    craft.addDynamicEffector(thrusters)
+    carrier.addDynamicEffector(thrusters, *segment)
     command = messaging.THRArrayOnTimeCmdMsg()
     thrusters.cmdsInMsg.subscribeTo(command)
     return thrusters, command
@@ -337,6 +365,14 @@ def test_thruster_commands_with_a_repeated_time_are_ignored() -> None:
 
 # Joined spacecraft
 
+SECOND_INERTIA = np.diag([1.0, 2.0, 3.0])
+
+
+def angular_momentum(state, mass, inertia):
+    """Return a hub's angular momentum about the inertial origin."""
+    spin = RigidBodyKinematics.MRP2C(state.sigma_BN).T @ inertia @ state.omega_BN_B
+    return mass * np.cross(state.r_BN_N, state.v_BN_N) + spin
+
 
 def fly_joined(
     step_s,
@@ -347,12 +383,13 @@ def fly_joined(
     spin=(0.0, 0.0, 0.0),
     status=1,
     pulse_each_step=None,
+    slide_damping=200.0,
 ):
     """Fly two spacecraft joined at one point; return both states."""
     first = make_craft()
     second = make_craft(
         30.0,
-        np.diag([1.0, 2.0, 3.0]),
+        SECOND_INERTIA,
         r_CN_NInit=[1.0, 0.0, 0.0],
         omega_BN_BInit=spin,
     )
@@ -361,7 +398,7 @@ def fly_joined(
     joint.setR_P2B2_B2([-0.5, 0.0, 0.0])
     joint.setR_P2P1_B1Init([0.0, 0.0, 0.0])
     joint.setK_d(1000.0)
-    joint.setC_d(200.0)
+    joint.setC_d(slide_damping)
     joint.setK_a(8.0)
     joint.setC_a(8.0)
     joint.effectorStatusInMsg.subscribeTo(
@@ -413,9 +450,153 @@ def test_joint_error_comes_from_the_pulse_not_the_joint() -> None:
     assert error(0.02, True) < 1e-4 * error(0.02, False)
 
 
+def test_joint_damping_c_d_adds_angular_momentum_at_any_step() -> None:
+    spin = np.array([0.0, 0.02, 0.05])
+
+    def gain(step_s, **damping):
+        first, second = fly_joined(step_s, 5.0, spin=spin, **damping)
+        total = angular_momentum(first, MASS_KG, INERTIA) + angular_momentum(
+            second, 30.0, SECOND_INERTIA
+        )
+        return np.linalg.norm(total - SECOND_INERTIA @ spin)
+
+    coarse, fine = gain(0.01), gain(0.005)
+    assert coarse > 1e-6
+    assert fine == pytest.approx(coarse, rel=0.01)
+    assert gain(0.005, slide_damping=1e-9) < 1e-4 * fine
+
+
 def test_a_step_too_long_for_the_joint_fails() -> None:
     _, second = fly_joined(0.1, 5.0, spin=(0.0, 0.02, 0.05))
     assert not np.isfinite(second.r_BN_N).all()
+
+
+# Hinged bodies
+
+OUTER_KG = 25.0
+OUTER_INERTIA = np.diag([1.0, 10.0, 10.0])
+
+
+def make_body(axis=(0.0, 0.0, 1.0), *, massless=False, hinge_m=0.0, arm_m=0.0, rate=0):
+    """Make a body on a free hinge, its center of mass `arm_m` along x from it."""
+    body = spinningBodyNDOFStateEffector.SpinningBody()
+    body.setMass(0.0 if massless else OUTER_KG)
+    body.setISPntSc_S((OUTER_INERTIA * (not massless)).tolist())
+    body.setDCM_S0P(np.eye(3).tolist())
+    body.setR_SP_P([hinge_m, 0.0, 0.0])
+    body.setR_ScS_S([arm_m, 0.0, 0.0])
+    body.setSHat_S(list(axis))
+    body.setThetaDotInit(rate)
+    return body
+
+
+def add_chain(craft, *bodies):
+    """Add one chain of bodies; return it and its last body's inertial state."""
+    chain = spinningBodyNDOFStateEffector.SpinningBodyNDOFStateEffector()
+    for body in bodies:
+        chain.addSpinningBody(body)
+    craft.addStateEffector(chain)
+    return chain, chain.spinningBodyConfigLogOutMsgs[len(bodies) - 1].recorder()
+
+
+def test_thruster_on_a_hinged_body_is_placed_from_the_hinge() -> None:
+    craft = make_craft()
+    chain, _ = add_chain(craft, make_body(hinge_m=1.0, arm_m=0.5))
+    lock = messaging.ArrayEffectorLockMsg().write(
+        messaging.ArrayEffectorLockMsgPayload(effectorLockFlag=[1])
+    )
+    chain.motorLockInMsg.subscribeTo(lock)
+    thrusters, command = make_thruster(chain, direction=(0, 1, 0), segment=(1,))
+    command.write(messaging.THRArrayOnTimeCmdMsgPayload(OnTimeRequest=[10.0]))
+    fly(make_simulation(0.01, thrusters, chain, craft), 1.0)
+    center = OUTER_KG * 1.5 / (MASS_KG + OUTER_KG)
+    inertia = (
+        INERTIA[2, 2]
+        + OUTER_INERTIA[2, 2]
+        + MASS_KG * center**2
+        + OUTER_KG * (1.5 - center) ** 2
+    )
+    # Placed from the center of mass, the 1 N would act at 1.5 m, not 1 m.
+    assert state_of(craft).omega_BN_B[2] == pytest.approx((1.0 - center) / inertia)
+
+
+def test_initial_state_is_for_the_center_of_mass_of_everything() -> None:
+    craft = make_craft(
+        r_CN_NInit=[7.0, 0.0, 0.0],
+        v_CN_NInit=[0.0, 3.0, 0.0],
+        omega_BN_BInit=[0.0, 0.0, 0.1],
+    )
+    chain, _ = add_chain(craft, make_body(hinge_m=1.0, arm_m=0.5))
+    fly(make_simulation(0.1, chain, craft), 0.0)
+    offset = OUTER_KG * 1.5 / (MASS_KG + OUTER_KG)
+    assert state_of(craft).r_BN_N[0] == pytest.approx(7.0 - offset)
+    assert state_of(craft).v_BN_N[1] == pytest.approx(3.0 - 0.1 * offset)
+
+
+def test_massless_bodies_make_a_joint_of_three_axes() -> None:
+    rate = np.array([0.01, -0.02, 0.03])
+    craft = make_craft(omega_BN_BInit=rate)
+    chain, outer = add_chain(
+        craft,
+        make_body((1.0, 0.0, 0.0), massless=True, rate=-rate[0]),
+        make_body((0.0, 1.0, 0.0), massless=True, rate=-rate[1]),
+        make_body((0.0, 0.0, 1.0), rate=-rate[2]),
+    )
+    fly(make_simulation(0.1, chain, craft, outer), 30.0)
+    # Hinged freely at its center of mass, the body stays still as the hub turns.
+    assert np.linalg.norm(state_of(craft).sigma_BN) > 0.2
+    assert np.linalg.norm(outer.sigma_BN[-1]) < 1e-10
+
+
+def test_the_last_body_of_a_chain_needs_mass() -> None:
+    craft = make_craft()
+    chain, _ = add_chain(craft, make_body(), make_body(massless=True))
+    with pytest.raises(bskLogging.BasiliskError, match="last element"):
+        make_simulation(0.1, chain, craft)
+
+
+@pytest.mark.parametrize("with_gradient", [False, True])
+def test_gravity_never_turns_a_hinged_body_itself(with_gradient) -> None:
+    radius, hub_inertia, arm = 7e6, 5.0, 10.0
+    bodies = simIncludeGravBody.gravBodyFactory()
+    earth = bodies.createEarth()
+    earth.isCentralBody = True
+    craft = make_craft(
+        inertia=np.eye(3) * hub_inertia,
+        r_CN_NInit=[radius / np.sqrt(2), radius / np.sqrt(2), 0.0],
+    )
+    bodies.addBodiesTo(craft)
+    chain, outer = add_chain(craft, make_body(arm_m=arm))
+    effectors = [chain]
+    if with_gradient:
+        gradient = GravityGradientEffector.GravityGradientEffector()
+        gradient.addPlanetName(earth.planetName)
+        craft.addDynamicEffector(gradient)
+        effectors.append(gradient)
+    fly(make_simulation(0.1, *effectors, craft, outer), 1.0)
+    # The arm is 45 degrees from vertical, so real gravity turns the outer body.
+    reduced_mass = MASS_KG * OUTER_KG / (MASS_KG + OUTER_KG)
+    difference = OUTER_INERTIA[1, 1] - OUTER_INERTIA[0, 0] + reduced_mass * arm**2
+    torque = 1.5 * earth.mu / radius**3 * difference
+    expected = torque / hub_inertia if with_gradient else 0.0
+    assert state_of(craft).omega_BN_B[2] == pytest.approx(expected, rel=1e-3)
+    assert abs(outer.omega_BN_B[-1][2]) < 1e-6 * torque
+
+
+def test_only_prescribed_motion_takes_other_state_effectors() -> None:
+    names = [
+        module.name
+        for module in pkgutil.iter_modules(simulation_package.__path__)
+        if module.name.endswith("StateEffector") and module.name[0] != "_"
+    ]
+    assert "spinningBodyNDOFStateEffector" in names
+    carriers = [
+        name
+        for name in names
+        for kind in vars(import_module(f"Basilisk.simulation.{name}")).values()
+        if hasattr(kind, "addStateEffector")
+    ]
+    assert carriers == ["prescribedMotionStateEffector"]
 
 
 # Control and attitude
@@ -486,3 +667,34 @@ def test_sunlight_models_use_different_solar_flux(model, flux_w_m2) -> None:
     fly(make_simulation(1.0, light, craft), 1.0)
     force = -state_of(craft).v_BN_N[0] * MASS_KG
     assert force * LIGHT_M_S == pytest.approx(flux_w_m2, rel=1e-6)
+
+
+def shadowed_speed(step_s):
+    """Coast into Earth's shadow; return the speed sunlight gave by then."""
+    sun = messaging.SpicePlanetStateMsg().write(
+        messaging.SpicePlanetStateMsgPayload(PositionVector=[AU_M, 0.0, 0.0])
+    )
+    earth = messaging.SpicePlanetStateMsg().write(
+        messaging.SpicePlanetStateMsgPayload(
+            PlanetName="earth", J20002Pfix=np.eye(3).tolist()
+        )
+    )
+    craft = make_craft(r_CN_NInit=[-7e6, 6.56e6, 0.0], v_CN_NInit=[0.0, -7500.0, 0.0])
+    shadow = eclipse.Eclipse()
+    shadow.sunInMsg.subscribeTo(sun)
+    shadow.addPlanetToModel(earth)
+    shadow.addSpacecraftToModel(craft.scStateOutMsg)
+    light = radiationPressure.RadiationPressure()
+    light.setUseCannonballModel()
+    light.area, light.coefficientReflection = 1e4, 1.0
+    light.sunEphmInMsg.subscribeTo(sun)
+    light.sunEclipseInMsg.subscribeTo(shadow.eclipseOutMsgs[0])
+    craft.addDynamicEffector(light)
+    fly(make_simulation(step_s, shadow, light, craft), 60.0)
+    return -state_of(craft).v_BN_N[0]
+
+
+def test_a_held_shadow_converges_in_proportion_to_the_step() -> None:
+    reference = shadowed_speed(0.05)
+    coarse, fine = (shadowed_speed(step) - reference for step in (4.0, 2.0))
+    assert coarse / fine == pytest.approx(2.0, rel=0.1)

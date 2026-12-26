@@ -19,7 +19,7 @@ Read only what the task needs:
 - [orbit-propagation.md](references/orbit-propagation.md): initial conditions,
   gravity, elements, and perturbations
 - [attitude-dynamics.md](references/attitude-dynamics.md): turning, reaction
-  wheels, magnetic torque bars, thrusters, and joined spacecraft
+  wheels, magnetic torque bars, thrusters, joined spacecraft, and hinged bodies
 - [telemetry.md](references/telemetry.md): recording, exporting, and diagnosing
   simulation data
 - [verification.md](references/verification.md): checks, tolerances, and claims
