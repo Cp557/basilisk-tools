@@ -49,7 +49,7 @@ spacecraft, and hinged bodies. Checked on Basilisk 2.12.2; most fail silently.
 For `constraintDynamicEffector`:
 
 - Call `first.syncDynamicsIntegration(second)`. Without it, the pair does not
-  conserve momentum.
+  conserve momentum. For more than two, call it on the first for each of the others.
 - `K_a` multiplies an MRP, a quarter of a small angle: for a stiffness in N m/rad,
   set `K_a` to four times it, and `C_a` to four times the damping.
 - `C_d` adds a little angular momentum while the joint point slides, and a shorter
@@ -75,6 +75,9 @@ For `spinningBodyNDOFStateEffector`:
 - A chain cannot branch, and no state effector can be added to one of its bodies.
   Only `prescribedMotionStateEffector` carries others, and its documentation lists
   `spinningBodyOneDOF`, `spinningBodyTwoDOF`, and `linearTranslationOneDOF`.
+- One hub can carry many chains. So put every solar wing of a rigid stack on one
+  hub. If the bodies of the stack must move against each other, make each one a
+  spacecraft with its own wings and join them with `constraintDynamicEffector`.
 
 ## Control and attitude
 

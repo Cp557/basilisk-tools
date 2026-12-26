@@ -377,13 +377,14 @@ def batch_command(
 
 def _render_batch(report: dict[str, object]) -> None:
     if report.get("cases"):
-        table = Table("Case", "Seconds", "Result")
+        table = Table("Case", "Seconds", "Result", "Basilisk warnings")
         for name, case in report["cases"].items():
             error = case["error"]
             table.add_row(
                 name,
                 f"{case['elapsed_seconds']:.1f}",
                 f"{error['type']}: {error['message']}" if error else "ok",
+                "\n".join(case["warnings"]),
             )
         console.print(table)
         console.print(f"Values: {report['artifacts']['values']}")

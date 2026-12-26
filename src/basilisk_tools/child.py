@@ -68,8 +68,9 @@ def call_tool_worker(
         try:
             payload = json.loads(response_path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
-            message = completed.stderr.strip() or (
-                f"bsk {operation} worker exited with code {completed.returncode}."
-            )
+            message = (
+                f"bsk {operation} worker exited with code {completed.returncode}. "
+                f"{completed.stderr}"
+            ).strip()
             payload = error_payload(scenario_path, RuntimeError(message))
         return ChildReport(payload, completed.stdout, completed.stderr)

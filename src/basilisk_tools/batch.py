@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -68,6 +69,7 @@ def _run_case(
     return {
         "elapsed_seconds": time.monotonic() - started,
         "error": report.payload["error"],
+        "warnings": re.findall(r"BSK_WARNING\S*: (.*)", report.stdout),
         "values": report.payload.get("values"),
     }
 

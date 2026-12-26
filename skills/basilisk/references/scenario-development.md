@@ -79,12 +79,18 @@ pass it after a change:
 bsk batch scenario.py --against saved.json --json
 ```
 
+- Exit code 1 means a case failed or crashed; the others still finish. A case that
+  Basilisk warned about still passes: read its `warnings`.
 - Exit code 3 means a value changed; `changes` lists the saved and new values.
 - `--tolerance` accepts a relative change, measured on an array's largest entry.
   The default accepts none; another processor or Basilisk version may need some.
 - `--case NAME` runs one case.
 - Return quantities that matter, not round-off such as an energy drift.
 - Write a case's files to `registered_output_directory()`, which differs per case.
+
+With your own `multiprocessing` code, catch Basilisk's errors inside the worker and
+return them as text. A `BasiliskError` cannot be pickled, so the parent gets a
+pickling error in its place.
 
 To vary inputs at random instead, use Basilisk's own `MonteCarlo.Controller`.
 

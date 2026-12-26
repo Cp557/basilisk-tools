@@ -1,6 +1,7 @@
 """Cases for `bsk batch`; BATCH_TEST_SHIFT moves one value of the first."""
 
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -18,10 +19,27 @@ def broken():
     raise RuntimeError("intentional case failure")
 
 
+def logged_error():
+    """Log through Basilisk, as a module does for an unconnected input."""
+    from Basilisk.architecture import bskLogging
+
+    logger = bskLogging.BSKLogger()
+    logger.bskLog(bskLogging.BSK_WARNING, "intentional warning")
+    logger.bskLog(bskLogging.BSK_ERROR, "intentional Basilisk error")
+
+
+def crash():
+    print("last words", file=sys.stderr, flush=True)
+    os.abort()
+
+
 def basilisk_tools_batch():
     return {
         "steady": steady,
         "broken": broken,
         "not-a-number": lambda: {"rate": float("nan")},
+        "logged-error": logged_error,
+        "crash": crash,
+        "no-values": lambda: None,
         "slow": lambda: time.sleep(60),
     }

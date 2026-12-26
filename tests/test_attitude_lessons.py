@@ -2,6 +2,7 @@
 
 import pkgutil
 from importlib import import_module
+from itertools import pairwise
 from types import SimpleNamespace
 
 import Basilisk.simulation as simulation_package
@@ -581,6 +582,53 @@ def test_gravity_never_turns_a_hinged_body_itself(with_gradient) -> None:
     expected = torque / hub_inertia if with_gradient else 0.0
     assert state_of(craft).omega_BN_B[2] == pytest.approx(expected, rel=1e-3)
     assert abs(outer.omega_BN_B[-1][2]) < 1e-6 * torque
+
+
+def fly_winged_stack(stiffness=None, count=3):
+    """Twist the first of some stacked bodies; return every wing's hinge angle.
+
+    Without a stiffness, the stacked bodies are one rigid hub.
+    """
+    heights = np.arange(count) - (count - 1) / 2
+    if stiffness is None:
+        spread = MASS_KG * np.sum(heights**2) * np.diag([1.0, 0.0, 1.0])
+        hubs = [make_craft(count * MASS_KG, count * INERTIA + spread)]
+    else:
+        hubs = [make_craft(r_CN_NInit=[0.0, height, 0.0]) for height in heights]
+    wings, joints = [], []
+    for place, height in enumerate(heights):
+        hub, along = (hubs[0], height) if stiffness is None else (hubs[place], 0.0)
+        for side in (1.0, -1.0):
+            wing = make_body((0.0, 1.0, 0.0), arm_m=side / 2)
+            wing.setR_SP_P([side, along, 0.0])
+            wings.append(add_chain(hub, wing)[0])
+    for lower, upper in pairwise(hubs):
+        joint = constraintDynamicEffector.ConstraintDynamicEffector()
+        joint.setR_P1B1_B1([0.0, 0.5, 0.0])
+        joint.setR_P2B2_B2([0.0, -0.5, 0.0])
+        joint.setR_P2P1_B1Init([0.0, 0.0, 0.0])
+        joint.setK_d(50.0 * stiffness)
+        joint.setC_d(0.5 * stiffness)
+        joint.setK_a(stiffness)
+        joint.setC_a(0.1 * stiffness)
+        lower.addDynamicEffector(joint)
+        upper.addDynamicEffector(joint)
+        hubs[0].syncDynamicsIntegration(upper)
+        joints.append(joint)
+    twist = extForceTorque.ExtForceTorque()
+    twist.extTorquePntB_B = [0.0, 1.0, 0.0]
+    hubs[0].addDynamicEffector(twist)
+    angles = [wing.spinningBodyOutMsgs[0].recorder() for wing in wings]
+    fly(make_simulation(0.002, *wings, twist, *hubs, *joints, *angles), 2.0)
+    return np.array([angle.theta[-1] for angle in angles])
+
+
+def test_joined_spacecraft_make_a_stack_of_winged_bodies() -> None:
+    rigid = fly_winged_stack()
+    soft, stiff = (fly_winged_stack(gain) - rigid for gain in (4000.0, 8000.0))
+    # Stiffer joints approach the rigid stack, so every wing hangs on its own hub.
+    assert np.abs(rigid).min() > 0.02
+    assert np.abs(stiff).max() == pytest.approx(np.abs(soft).max() / 2, rel=0.1)
 
 
 def test_only_prescribed_motion_takes_other_state_effectors() -> None:

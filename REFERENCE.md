@@ -78,7 +78,7 @@ loads a saved `verification.json`. It also accepts a run directory or
 
 Runs the cases that a scenario's top-level `basilisk_tools_batch()` names, each in
 its own child process, `--jobs` at a time. `--timeout` applies to each case. The
-report holds each case's values, time, and error. `values.json` in the batch
+report holds each case's values, time, error, and Basilisk warnings. `values.json` in the batch
 directory holds only the values, to keep for a later `--against`.
 
 `changes` lists each value that differs from the saved file, and is null without

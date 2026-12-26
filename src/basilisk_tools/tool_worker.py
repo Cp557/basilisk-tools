@@ -60,7 +60,9 @@ def _verify(path: Path, output_dir: Path) -> dict[str, Any]:
 
 
 def _plain(values: Any) -> Any:
-    """Turn arrays into lists, and refuse NaN and infinity."""
+    """Turn a case's arrays into lists, and refuse NaN and infinity."""
+    if not isinstance(values, dict):
+        raise TypeError(f"A case must return a dictionary, not {values!r}")
     text = json.dumps(values, allow_nan=False, default=lambda item: item.tolist())
     return json.loads(text)
 
