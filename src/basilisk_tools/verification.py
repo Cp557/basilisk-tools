@@ -3,22 +3,14 @@
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
-import uuid
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from basilisk_tools.instrumentation import error_payload
+from basilisk_tools.child import call_tool_worker
+from basilisk_tools.runner import new_run_id
 
 DEFAULT_VERIFICATION_DIRECTORY = Path(".bsk/verifications")
 DEFAULT_VERIFICATION_TIMEOUT_SECONDS = 300.0
-
-
-def _identifier() -> str:
-    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
-    return f"{timestamp}-{uuid.uuid4().hex[:8]}"
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -59,69 +51,31 @@ def _load_saved_verification(target: Path) -> dict[str, Any]:
     return _validate_report(_read_json(Path(verification_path)))
 
 
-def _timeout_output(value: str | bytes | None) -> str:
-    if value is None:
-        return ""
-    return value.decode(errors="replace") if isinstance(value, bytes) else value
-
-
 def _verify_scenario(
     scenario_path: Path,
     *,
     verification_directory: Path,
     timeout_seconds: float,
 ) -> dict[str, Any]:
-    operation_directory = verification_directory.resolve() / _identifier()
+    operation_directory = verification_directory.resolve() / new_run_id()
     artifacts_directory = operation_directory / "artifacts"
     operation_directory.mkdir(parents=True)
     artifacts_directory.mkdir()
-    response_path = operation_directory / ".worker-response.json"
     stdout_path = operation_directory / "stdout.log"
     stderr_path = operation_directory / "stderr.log"
     report_path = operation_directory / "verification.json"
 
-    command = [
-        sys.executable,
-        "-m",
-        "basilisk_tools.tool_worker",
+    child = call_tool_worker(
         "verify",
-        "--response",
-        str(response_path),
+        scenario_path,
         "--output-dir",
         str(artifacts_directory),
-        str(scenario_path),
-    ]
-    try:
-        completed = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=timeout_seconds,
-            check=False,
-        )
-        stdout = completed.stdout
-        stderr = completed.stderr
-        try:
-            report = _read_json(response_path)
-        except (FileNotFoundError, json.JSONDecodeError, OSError):
-            message = stderr.strip() or (
-                f"Verification worker exited with code {completed.returncode}."
-            )
-            report = error_payload(scenario_path, RuntimeError(message))
-    except subprocess.TimeoutExpired as error:
-        stdout = _timeout_output(error.stdout)
-        stderr = _timeout_output(error.stderr)
-        report = error_payload(
-            scenario_path,
-            TimeoutError(
-                f"Verification exceeded the {timeout_seconds:g} second timeout."
-            ),
-        )
+        timeout_seconds=timeout_seconds,
+    )
+    stdout_path.write_text(child.stdout, encoding="utf-8")
+    stderr_path.write_text(child.stderr, encoding="utf-8")
 
-    stdout_path.write_text(stdout, encoding="utf-8")
-    stderr_path.write_text(stderr, encoding="utf-8")
-    response_path.unlink(missing_ok=True)
-
+    report = child.payload
     artifacts = dict(report.get("artifacts", {}))
     artifacts.update(
         {

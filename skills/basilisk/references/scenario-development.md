@@ -2,18 +2,13 @@
 
 ## Develop from a known-good pattern
 
-1. Run `bsk doctor --json` and note the Basilisk version.
-2. Find the nearest official example for the requested dynamics, environment,
-   or flight-software behavior.
-3. Preserve its process/task/module/message pattern while changing only the
-   configuration relevant to the task.
-4. Put configuration in explicit values or a small dataclass. Include units in
+1. Keep the official example's process/task/module/message pattern and change only
+   the configuration relevant to the task.
+2. Put configuration in explicit values or a small dataclass. Include units in
    names where practical and document frames separately.
-5. Keep `prepare()` or equivalent configuration separate from `run()` when the
+3. Keep `prepare()` or equivalent configuration separate from `run()` when the
    scenario needs pre-execution inspection.
-6. Attach recorders before initialization, execute for a justified duration,
-   then calculate metrics and write artifacts.
-7. Protect direct execution with `if __name__ == "__main__"` so importing an
+4. Protect direct execution with `if __name__ == "__main__"` so importing an
    instrumented scenario does not start the simulation.
 
 ## Minimal lifecycle
@@ -66,7 +61,35 @@ evidence.
 See `examples/orbit_propagation/scenario.py` for the maintained contract rather
 than copying a second template into the skill.
 
+## Run many cases
+
+Declare a top-level `basilisk_tools_batch()` that names each case. It needs no
+other contract. A case runs one simulation and returns named numbers or arrays:
+
+```python
+def basilisk_tools_batch():
+    return {"low": partial(fly, 400e3), "high": partial(fly, 800e3)}
+```
+
+`bsk batch scenario.py` runs the cases in parallel, each in its own process, and
+gives the same numbers as one at a time. Keep the `values.json` it returns, then
+pass it after a change:
+
+```bash
+bsk batch scenario.py --against saved.json --json
+```
+
+- Exit code 3 means a value changed; `changes` lists the saved and new values.
+- `--tolerance` accepts a relative change, measured on an array's largest entry.
+  The default accepts none; another processor or Basilisk version may need some.
+- `--case NAME` runs one case.
+- Return quantities that matter, not round-off such as an energy drift.
+- Write a case's files to `registered_output_directory()`, which differs per case.
+
+To vary inputs at random instead, use Basilisk's own `MonteCarlo.Controller`.
+
 ## Sources
 
 - [Basilisk examples index](https://avslab.github.io/basilisk/examples/index.html)
 - [Learning Basilisk](https://avslab.github.io/basilisk/Learn.html)
+- [Monte Carlo controller](https://avslab.github.io/basilisk/Documentation/utilities/MonteCarlo/Controller.html)

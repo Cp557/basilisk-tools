@@ -4,10 +4,11 @@ from pathlib import Path
 import pytest
 
 from basilisk_tools.instrumentation import (
+    CONTRACT_FACTORY_NAME,
     InstrumentedScenario,
     VerificationCheck,
     VerificationReport,
-    declares_contract,
+    declares,
     error_payload,
     load_contract,
     unsupported_payload,
@@ -17,8 +18,8 @@ FIXTURE_DIR = Path(__file__).parent / "fixtures" / "scenarios"
 
 
 def test_contract_detection_does_not_import_scenario() -> None:
-    assert declares_contract(FIXTURE_DIR / "instrumented.py") is True
-    assert declares_contract(FIXTURE_DIR / "success.py") is False
+    assert declares(FIXTURE_DIR / "instrumented.py", CONTRACT_FACTORY_NAME) is True
+    assert declares(FIXTURE_DIR / "success.py", CONTRACT_FACTORY_NAME) is False
 
 
 def test_contract_loads_expected_entrypoint(capsys: pytest.CaptureFixture) -> None:

@@ -14,8 +14,8 @@ Read only what the task needs:
 
 - [architecture.md](references/architecture.md): processes, tasks, modules,
   priorities, and messages
-- [scenario-development.md](references/scenario-development.md): creating or
-  instrumenting a scenario
+- [scenario-development.md](references/scenario-development.md): creating a
+  scenario, instrumenting it, or running many cases
 - [orbit-propagation.md](references/orbit-propagation.md): initial conditions,
   gravity, elements, and perturbations
 - [attitude-dynamics.md](references/attitude-dynamics.md): turning, reaction
@@ -43,14 +43,15 @@ bsk doctor --json
 bsk inspect path/to/scenario.py --json
 bsk run path/to/scenario.py --json
 bsk verify path/to/scenario.py --json
+bsk batch path/to/scenario.py --against values.json --json
 ```
 
 6. After a correction, rerun the failed command and report the configuration,
    evidence, and remaining limitations.
 
-`inspect` and `verify` require the optional instrumented-scenario contract. If
-they exit 2 or report `supported: false`, continue with source review and
-process-level run evidence. Do not invent unavailable structure or checks.
+`inspect`, `verify`, and `batch` need a scenario that declares what they read.
+Exit code 2 (`supported: false`) means it does not, which is not a fault: continue
+with source review and run evidence, and do not invent structure or checks.
 
 ## Evidence rules
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -15,6 +16,7 @@ from typing import Any
 from basilisk_tools.results import SCHEMA_VERSION, ErrorSummary
 
 CONTRACT_FACTORY_NAME = "basilisk_tools_scenario"
+BATCH_FACTORY_NAME = "basilisk_tools_batch"
 
 
 @dataclass(frozen=True)
@@ -79,12 +81,12 @@ class InstrumentedScenario:
     verify: Callable[[Path], VerificationReport]
 
 
-def declares_contract(path: Path) -> bool:
-    """Check for a top-level contract factory without importing the scenario."""
+def declares(path: Path, factory_name: str) -> bool:
+    """Check for a top-level factory without importing the scenario."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     return any(
         isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and node.name == CONTRACT_FACTORY_NAME
+        and node.name == factory_name
         for node in tree.body
     )
 
@@ -121,13 +123,22 @@ def load_contract(path: Path) -> InstrumentedScenario:
     return contract
 
 
-def unsupported_payload(path: Path, reason: str) -> dict[str, Any]:
-    """Return an honest unsupported result shared by both tools."""
+def load_batch(path: Path) -> dict[str, Callable[[], dict[str, Any]]]:
+    """Load a scenario's named cases; each name also names a directory."""
+    batch = getattr(_load_module(path), BATCH_FACTORY_NAME)()
+    unusable = [name for name in batch if not re.fullmatch(r"\w[\w.-]*", name)]
+    if unusable:
+        raise ValueError(f"Use letters, digits, '.', '_' or '-' in {unusable}")
+    return batch
+
+
+def unsupported_payload(path: Path, factory_name: str) -> dict[str, Any]:
+    """Return an honest unsupported result for a scenario without the factory."""
     return {
         "schema_version": SCHEMA_VERSION,
         "supported": False,
         "scenario_path": str(path),
-        "reason": reason,
+        "reason": f"Scenario does not declare {factory_name}().",
         "error": None,
     }
 

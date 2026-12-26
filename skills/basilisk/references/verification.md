@@ -12,8 +12,7 @@
 5. Validation: comparison with authoritative theory, test data, or another
    validated implementation over a stated domain.
 
-Do not describe a lower level as a higher one. Passing `bsk run` alone is not a
-physics validation.
+Do not describe a lower level as a higher one.
 
 ## Define useful checks
 

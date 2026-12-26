@@ -9,6 +9,11 @@ from rich.console import Console
 from rich.table import Table
 
 from basilisk_tools import __version__
+from basilisk_tools.batch import (
+    DEFAULT_BATCH_DIRECTORY,
+    DEFAULT_CASE_TIMEOUT_SECONDS,
+    run_batch,
+)
 from basilisk_tools.doctor import collect_doctor_report
 from basilisk_tools.inspection import (
     DEFAULT_INSPECTION_TIMEOUT_SECONDS,
@@ -28,7 +33,7 @@ from basilisk_tools.verification import (
 
 app = typer.Typer(
     add_completion=False,
-    help="Inspect, run, and verify AVS Basilisk simulations.",
+    help="Inspect, run, verify, and batch AVS Basilisk simulations.",
 )
 console = Console()
 
@@ -41,7 +46,7 @@ def main(
         typer.Option("--version", help="Show the installed version and exit."),
     ] = False,
 ) -> None:
-    """Inspect, run, and verify AVS Basilisk simulations."""
+    """Inspect, run, verify, and batch AVS Basilisk simulations."""
     if version:
         typer.echo(__version__)
         raise typer.Exit()
@@ -166,7 +171,7 @@ def _tool_result_exit_code(payload: dict[str, object]) -> int:
         return 1
     if not payload.get("supported", True):
         return 2
-    if "passed" in payload and not payload["passed"]:
+    if payload.get("changes") or not payload.get("passed", True):
         return 3
     return 0
 
@@ -301,6 +306,96 @@ def verify_command(
     exit_code = _tool_result_exit_code(report)
     if exit_code:
         raise typer.Exit(code=exit_code)
+
+
+@app.command("batch")
+def batch_command(
+    scenario: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            help="Python scenario that declares basilisk_tools_batch().",
+        ),
+    ],
+    case: Annotated[
+        list[str] | None,
+        typer.Option("--case", help="Run only this case; repeat for more."),
+    ] = None,
+    against: Annotated[
+        Path | None,
+        typer.Option(
+            "--against",
+            exists=True,
+            dir_okay=False,
+            help="Saved values.json to compare with.",
+        ),
+    ] = None,
+    tolerance: Annotated[
+        float,
+        typer.Option("--tolerance", min=0.0, help="Relative change to accept."),
+    ] = 0.0,
+    jobs: Annotated[
+        int | None,
+        typer.Option("--jobs", min=1, help="Cases at once; default one per CPU."),
+    ] = None,
+    timeout: Annotated[
+        float,
+        typer.Option("--timeout", min=0.01, help="Timeout per case in seconds."),
+    ] = DEFAULT_CASE_TIMEOUT_SECONDS,
+    output_dir: Annotated[
+        Path,
+        typer.Option("--output-dir", file_okay=False, help="Directory for batches."),
+    ] = DEFAULT_BATCH_DIRECTORY,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Emit machine-readable JSON."),
+    ] = False,
+) -> None:
+    """Run a scenario's cases in parallel and compare them with saved values."""
+    report = run_batch(
+        scenario,
+        only=case,
+        against=against,
+        tolerance=tolerance,
+        jobs=jobs,
+        batch_directory=output_dir,
+        timeout_seconds=timeout,
+    )
+    if json_output:
+        typer.echo(json.dumps(report, indent=2, sort_keys=True))
+    elif not report["supported"]:
+        console.print(f"Batch unsupported: {report['reason']}")
+    else:
+        _render_batch(report)
+
+    exit_code = _tool_result_exit_code(report)
+    if exit_code:
+        raise typer.Exit(code=exit_code)
+
+
+def _render_batch(report: dict[str, object]) -> None:
+    if report.get("cases"):
+        table = Table("Case", "Seconds", "Result")
+        for name, case in report["cases"].items():
+            error = case["error"]
+            table.add_row(
+                name,
+                f"{case['elapsed_seconds']:.1f}",
+                f"{error['type']}: {error['message']}" if error else "ok",
+            )
+        console.print(table)
+        console.print(f"Values: {report['artifacts']['values']}")
+    if report["error"]:
+        console.print(f"Error: {report['error']['message']}")
+    if report.get("changes") is not None:
+        console.print(f"Changes: {len(report['changes'])}")
+        for change in report["changes"]:
+            console.print(
+                f"  {change['name']}: {change['saved']} -> {change['now']}",
+                markup=False,
+            )
 
 
 if __name__ == "__main__":

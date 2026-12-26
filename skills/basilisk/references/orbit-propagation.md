@@ -33,6 +33,11 @@ those conditions.
 - Add the gravity bodies to the spacecraft through the factory.
 - For spherical harmonics, use a Basilisk-supported coefficient file and the
   intended maximum degree. Record the filename and degree in outputs.
+- A planet connected through `planetBodyInMsg` turns in a straight line from its
+  last message, which stretches its frame between messages. This shifts the orbit
+  under every gravity model, point mass included: by 28 m a day at a 5 s step in
+  one low Earth orbit, and four times less for each halving. Halve the step until
+  the result settles.
 - Do not manually add a second copy of an acceleration already supplied by the
   configured gravity model.
 

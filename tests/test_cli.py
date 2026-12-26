@@ -23,7 +23,7 @@ def test_cli_help() -> None:
     result = runner.invoke(app, ["--help"])
 
     assert result.exit_code == 0
-    assert "Inspect, run, and verify" in result.stdout
+    assert "Inspect, run, verify, and batch" in result.stdout
 
 
 def test_cli_version() -> None:

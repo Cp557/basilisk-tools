@@ -82,7 +82,7 @@ def test_verification_timeout_is_structured(
 ) -> None:
     timeout = subprocess.TimeoutExpired("verify", 0.01, output="started")
     monkeypatch.setattr(
-        "basilisk_tools.verification.subprocess.run",
+        "basilisk_tools.child.subprocess.run",
         lambda *args, **kwargs: (_ for _ in ()).throw(timeout),
     )
 

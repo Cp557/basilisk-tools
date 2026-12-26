@@ -12,8 +12,10 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -662,6 +664,19 @@ def basilisk_tools_scenario() -> InstrumentedScenario:
         build_cases=_instrumented_cases,
         verify=verify_reference,
     )
+
+
+def _final_state(gravity_model: GravityModel) -> dict[str, np.ndarray]:
+    result = run(OrbitConfiguration(gravity_model=gravity_model))
+    return {
+        "final_position_m": result.positions_m[-1],
+        "final_velocity_m_s": result.velocities_m_s[-1],
+    }
+
+
+def basilisk_tools_batch() -> dict[str, Callable[[], dict[str, np.ndarray]]]:
+    """Expose each gravity case to `bsk batch`."""
+    return {model.value: partial(_final_state, model) for model in GravityModel}
 
 
 def _parser() -> argparse.ArgumentParser:

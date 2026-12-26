@@ -45,13 +45,9 @@ singularities or wrapping applied during derivation.
 
 1. Use `bsk inspect scenario.py --json` to confirm the recorder and its source
    message appear in `message_connections`.
-2. Confirm the producer is added before initialization and runs at or before the
-   required sample times.
-3. Confirm the recorder is added to the intended task and its interval uses
-   nanoseconds.
-4. Read `stderr.log` and `stdout.log`, then inspect sample count, timestamps, and
+2. Confirm the producer runs at or before the required sample times.
+3. Read `stderr.log` and `stdout.log`, then inspect sample count, timestamps, and
    first/last records directly.
-5. Rerun and verify the smallest invariant that previously failed.
 
 ## Sources
 
