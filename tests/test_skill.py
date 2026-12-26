@@ -34,10 +34,10 @@ def test_every_local_skill_reference_resolves() -> None:
     assert all((SKILL_DIR / link).is_file() for link in local_links)
 
 
-def test_skill_core_loop_uses_every_v1_command() -> None:
+def test_skill_core_loop_uses_every_command() -> None:
     text = SKILL_PATH.read_text(encoding="utf-8")
 
-    for command in ("doctor", "inspect", "run", "verify"):
+    for command in ("doctor", "inspect", "run", "verify", "batch"):
         assert f"bsk {command}" in text
 
 

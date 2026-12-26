@@ -15,22 +15,27 @@ flowchart TB
         I[inspect]
         R[run]
         V[verify]
+        BA[batch]
     end
 
     PY --> I
     PY --> R
     PY --> V
+    PY --> BA
     D --> AG
     I --> AG
     R --> AG
     V --> AG
+    BA --> AG
 
     I --> IW[Inspection subprocess]
     R --> RW[Execution subprocess]
     V --> VW[Verification subprocess]
+    BA --> CW[One subprocess per case]
     IW --> B[AVS Basilisk]
     RW --> B
     VW --> B
+    CW --> B
     B --> OUT[Versioned JSON, logs, CSV, plots]
     OUT --> AG
 ```
@@ -54,6 +59,9 @@ An instrumented scenario additionally defines `basilisk_tools_scenario()`. The
 factory returns configured, unexecuted cases for inspection and a deterministic
 verification callback. This enables `bsk inspect` and `bsk verify` without
 pretending arbitrary Python can be interpreted safely or completely.
+
+Any scenario can also define `basilisk_tools_batch()`, which names the cases that
+`bsk batch` runs in parallel.
 
 ## Process and data flow
 

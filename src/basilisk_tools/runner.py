@@ -39,7 +39,8 @@ def _basilisk_version() -> str | None:
         return None
 
 
-def _new_run_id() -> str:
+def new_run_id() -> str:
+    """Return a unique directory name that sorts by time."""
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
     return f"{timestamp}-{uuid.uuid4().hex[:8]}"
 
@@ -88,7 +89,7 @@ def run_scenario(
     if timeout_seconds <= 0:
         raise ValueError("Timeout must be greater than zero.")
 
-    run_id = _new_run_id()
+    run_id = new_run_id()
     run_directory = runs_directory.resolve() / run_id
     run_directory.mkdir(parents=True)
 

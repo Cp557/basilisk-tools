@@ -29,7 +29,9 @@ Keep the project names distinct from the upstream `bsk` package.
 bsk doctor [--json]
 bsk run <scenario.py> [--timeout 300] [--runs-dir .bsk/runs] [--json]
 bsk inspect <scenario.py> [--timeout 30] [--json]
-bsk verify <scenario-or-run> [--timeout 300] [--json]
+bsk verify <scenario-or-run> [--timeout 300] [--output-dir .bsk/verifications] [--json]
+bsk batch <scenario.py> [--case NAME]... [--against values.json] [--tolerance 0]
+    [--jobs N] [--timeout 300] [--output-dir .bsk/batches] [--json]
 ```
 
 Human output and JSON are two presentations of the same result. Scenario stdout
@@ -72,8 +74,21 @@ Runs an instrumented scenario's verification callback in a child process, or
 loads a saved `verification.json`. It also accepts a run directory or
 `result.json` that registers a `verification` artifact.
 
-For `inspect` and `verify`, exit 0 means success, 1 means tool or scenario error,
-2 means unsupported, and 3 means one or more checks failed.
+### `batch`
+
+Runs the cases that a scenario's top-level `basilisk_tools_batch()` names, each in
+its own child process, `--jobs` at a time. `--timeout` applies to each case. The
+report holds each case's values, time, and error. `values.json` in the batch
+directory holds only the values, to keep for a later `--against`.
+
+`changes` lists each value that differs from the saved file, and is null without
+`--against`. An array counts as one value, compared on its largest entry. A case
+that was not selected or that failed is not compared. NaN and infinity are errors.
+
+For `inspect`, `verify`, and `batch`, exit 0 means success, 1 means tool or
+scenario error, 2 means unsupported, and 3 means a check failed or a value changed.
+These three load scenarios only in `basilisk_tools.tool_worker`, launched through
+`basilisk_tools.child`.
 
 ## Result models
 
@@ -109,6 +124,10 @@ metrics, and artifact paths.
 
 Contract types live in `basilisk_tools.instrumentation`. Keep this boundary
 limited to data and callbacks required by the reference scenario.
+
+`basilisk_tools_batch()` is separate and needs neither class. It returns a
+dictionary from case name to a function that runs the case and returns a
+dictionary of numbers or arrays.
 
 ## Artifacts
 
@@ -187,8 +206,8 @@ focused references. Installation links or copies this directory to:
 - Codex: `.agents/skills/basilisk`
 - Claude Code: `.claude/skills/basilisk`
 
-`tests/test_attitude_lessons.py` reruns the skill's attitude claims on the
-installed Basilisk. Update it with `references/attitude-dynamics.md`.
+`tests/test_attitude_lessons.py` and `tests/test_orbit_lessons.py` rerun the
+skill's claims on the installed Basilisk. Update them with the references.
 
 See `docs/skill-installation.md`. Validate skill changes with the Agent Skills
 quick validator and `tests/test_skill.py`.

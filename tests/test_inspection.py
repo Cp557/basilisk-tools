@@ -51,7 +51,7 @@ def test_inspection_timeout_is_structured(monkeypatch: pytest.MonkeyPatch) -> No
     def time_out(*args, **kwargs):
         raise __import__("subprocess").TimeoutExpired("inspect", 0.01)
 
-    monkeypatch.setattr("basilisk_tools.inspection.subprocess.run", time_out)
+    monkeypatch.setattr("basilisk_tools.child.subprocess.run", time_out)
 
     report = inspect_scenario(FIXTURE_DIR / "instrumented.py", timeout_seconds=0.01)
 

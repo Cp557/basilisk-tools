@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-import json
-import subprocess
-import sys
-import tempfile
 from pathlib import Path
 from typing import Any
 
-from basilisk_tools.instrumentation import error_payload
+from basilisk_tools.child import call_tool_worker
 
 DEFAULT_INSPECTION_TIMEOUT_SECONDS = 30.0
 
@@ -103,38 +99,6 @@ def inspect_scenario(
     timeout_seconds: float = DEFAULT_INSPECTION_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
     """Inspect an instrumented scenario in a disposable child process."""
-    scenario_path = scenario_path.resolve(strict=True)
-    with tempfile.TemporaryDirectory(prefix="bsk-inspect-") as temporary_directory:
-        response_path = Path(temporary_directory) / "response.json"
-        command = [
-            sys.executable,
-            "-m",
-            "basilisk_tools.tool_worker",
-            "inspect",
-            "--response",
-            str(response_path),
-            str(scenario_path),
-        ]
-        try:
-            completed = subprocess.run(
-                command,
-                capture_output=True,
-                text=True,
-                timeout=timeout_seconds,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            return error_payload(
-                scenario_path,
-                TimeoutError(
-                    f"Inspection exceeded the {timeout_seconds:g} second timeout."
-                ),
-            )
-
-        try:
-            return json.loads(response_path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, json.JSONDecodeError, OSError):
-            message = completed.stderr.strip() or (
-                f"Inspection worker exited with code {completed.returncode}."
-            )
-            return error_payload(scenario_path, RuntimeError(message))
+    return call_tool_worker(
+        "inspect", scenario_path.resolve(strict=True), timeout_seconds=timeout_seconds
+    ).payload

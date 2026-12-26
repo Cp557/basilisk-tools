@@ -55,6 +55,7 @@ The first J2 command downloads a versioned gravity file. Outputs go to `.bsk/`.
 | `bsk run <scenario.py>` | Execute trusted Python in a child process and preserve logs and artifacts |
 | `bsk inspect <scenario.py>` | Report declared structure and telemetry |
 | `bsk verify <scenario-or-run>` | Execute or load deterministic numerical checks |
+| `bsk batch <scenario.py>` | Run a scenario's cases in parallel and report what changed since a saved batch |
 
 Use `--json` for agent-readable output. A successful run proves execution, not
 physical correctness.

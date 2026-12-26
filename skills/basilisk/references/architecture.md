@@ -40,10 +40,6 @@ An unlinked input is a diagnostic, not automatically an error. Some module
 inputs are optional or use internal/default state. Check the module's official
 documentation before connecting it.
 
-If inspection reports `supported: false`, the file is a standard scenario. Run
-it normally, inspect source and official documentation, and state that deep
-runtime inspection is unavailable.
-
 ## Sources
 
 - [Basilisk process and task creation](https://avslab.github.io/basilisk/Learn/bskPrinciples/bskPrinciples-1.html)
