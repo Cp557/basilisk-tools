@@ -1,10 +1,12 @@
-"""Run the claims in the skill's orbit-propagation.md and debugging.md on Basilisk."""
+"""Run the skill's claims about orbits, deprecated names and errors on Basilisk."""
 
+import pickle
 import warnings
 from functools import cache
 
 import numpy as np
 import pytest
+from Basilisk.architecture import bskLogging
 from Basilisk.simulation import fuelTank, planetEphemeris, spacecraft
 from Basilisk.utilities import (
     SimulationBaseClass,
@@ -89,3 +91,10 @@ def test_a_tank_is_placed_through_its_setter() -> None:
         match="r_TB_B will be removed",
     ):
         tank.r_TB_B = [[4.0], [5.0], [6.0]]
+
+
+def test_a_basilisk_error_cannot_leave_a_worker_process() -> None:
+    with pytest.raises(bskLogging.BasiliskError) as caught:
+        bskLogging.BSKLogger().bskError("intentional")
+    with pytest.raises(pickle.PicklingError):
+        pickle.dumps(caught.value)

@@ -28,14 +28,22 @@ def test_parallel_cases_give_the_same_numbers_as_one_at_a_time(tmp_path) -> None
 
 
 def test_one_failed_case_leaves_the_others_and_their_files(tmp_path) -> None:
-    report = run_batch(FIXTURE, batch_directory=tmp_path, timeout_seconds=3)
+    report = run_batch(FIXTURE, batch_directory=tmp_path, timeout_seconds=5)
 
     errors = {name: case["error"] for name, case in report["cases"].items()}
     assert errors["steady"] is None
     assert errors["broken"]["message"] == "intentional case failure"
     assert errors["not-a-number"]["type"] == "ValueError"
     assert errors["slow"]["type"] == "TimeoutError"
-    assert report["error"]["message"].startswith("3 of 4 cases failed")
+    assert errors["logged-error"] == {
+        "type": "BasiliskError",
+        "message": "intentional Basilisk error",
+    }
+    assert report["cases"]["logged-error"]["warnings"] == ["intentional warning"]
+    assert "code -6" in errors["crash"]["message"]
+    assert "last words" in errors["crash"]["message"]
+    assert errors["no-values"]["type"] == "TypeError"
+    assert report["error"]["message"].startswith("6 of 7 cases failed")
 
     directory = Path(report["artifacts"]["batch_directory"])
     assert (directory / "steady/notes.txt").read_text() == "kept\n"

@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from basilisk_tools import tool_worker
+from basilisk_tools.instrumentation import load_batch
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "scenarios"
 
@@ -41,7 +42,7 @@ def test_tool_worker_lists_and_runs_batch_cases(
     listing = tool_worker.execute("batch", scenario)
     case = tool_worker.execute("batch", scenario, case="steady")
 
-    assert listing["cases"] == ["steady", "broken", "not-a-number", "slow"]
+    assert listing["cases"] == list(load_batch(scenario))
     assert case["values"] == {"position_m": [7.0e6, 0.0], "samples": 3}
 
 
