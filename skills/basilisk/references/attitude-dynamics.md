@@ -1,7 +1,7 @@
 # Attitude Dynamics
 
-Traps in turning, reaction wheels, magnetic torque bars, thrusters, and joined
-spacecraft. Checked on Basilisk 2.12.2; most fail silently.
+Traps in turning, reaction wheels, magnetic torque bars, thrusters, joined
+spacecraft, and hinged bodies. Checked on Basilisk 2.12.2; most fail silently.
 
 ## Schedule effectors
 
@@ -11,8 +11,11 @@ spacecraft. Checked on Basilisk 2.12.2; most fail silently.
   acts one step late.
 - Keep a Python reference to every effector until the run ends. The spacecraft
   does not own it: a dropped effector crashes the run or loses its force.
+- To command from a Python loop, run to `now`, then write the command for `now`.
+  Written before that run, it acts over the step that ends at `now`, a step early.
 - Input messages are held for the whole task step, so a model that depends on
-  one, such as a magnetic field, converges only in proportion to the step.
+  one, such as a magnetic field or an eclipse's shadow, converges only in
+  proportion to the step.
 
 ## Reaction wheels
 
@@ -49,8 +52,29 @@ For `constraintDynamicEffector`:
   conserve momentum.
 - `K_a` multiplies an MRP, a quarter of a small angle: for a stiffness in N m/rad,
   set `K_a` to four times it, and `C_a` to four times the damping.
+- `C_d` adds a little angular momentum while the joint point slides, and a shorter
+  step does not remove it. `K_d`, `K_a`, and `C_a` do not. When checking
+  conservation, compare with a run at a tiny `C_d`.
 - `effectorStatusInMsg` set to 0 stops the output message, not the joint.
 - A step too long for the joint's stiffness or damping ends in NaN.
+
+## Hinged bodies
+
+For `spinningBodyNDOFStateEffector`:
+
+- A thruster added to a body is placed from that body's hinge point S, not its
+  center of mass.
+- `hub.r_CN_NInit` and `v_CN_NInit` are for the center of mass of the whole
+  spacecraft, effectors included, not the hub's.
+- Each body turns about one axis. For a joint of two or three axes, chain that
+  many bodies at one point with zero mass and inertia in all but the last. The
+  last body of a chain must have mass.
+- Gravity never turns a hinged body directly: every part gets the same
+  acceleration. `GravityGradientEffector` finds the torque on the whole
+  spacecraft, then applies all of it to the hub.
+- A chain cannot branch, and no state effector can be added to one of its bodies.
+  Only `prescribedMotionStateEffector` carries others, and its documentation lists
+  `spinningBodyOneDOF`, `spinningBodyTwoDOF`, and `linearTranslationOneDOF`.
 
 ## Control and attitude
 
@@ -73,5 +97,7 @@ For `constraintDynamicEffector`:
 
 - [Reaction wheels](https://avslab.github.io/basilisk/Documentation/simulation/dynamics/reactionWheels/reactionWheelStateEffector.html)
 - [Constraint effector](https://avslab.github.io/basilisk/Documentation/simulation/dynamics/constraintEffector/constraintDynamicEffector.html)
+- [Spinning bodies](https://avslab.github.io/basilisk/Documentation/simulation/dynamics/spinningBodies/spinningBodiesNDOF/spinningBodyNDOFStateEffector.html)
+- [Prescribed motion](https://avslab.github.io/basilisk/Documentation/simulation/dynamics/prescribedMotion/prescribedMotionStateEffector.html)
 - [World Magnetic Model](https://avslab.github.io/basilisk/Documentation/simulation/environment/magneticFieldWMM/magneticFieldWMM.html)
 - [MRP feedback](https://avslab.github.io/basilisk/Documentation/fswAlgorithms/attControl/mrpFeedback/mrpFeedback.html)
