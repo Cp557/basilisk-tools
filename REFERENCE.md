@@ -222,4 +222,5 @@ uv build
 ```
 
 Tests require at least 90% statement coverage. CI runs the same lint, format,
-test, and package-build checks on Python 3.11.
+test, and package-build checks on Python 3.11. It caches Basilisk's
+support data, because GitHub sometimes refuses the download.
