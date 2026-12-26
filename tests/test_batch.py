@@ -15,6 +15,7 @@ REFERENCE = ROOT / "examples/orbit_propagation/scenario.py"
 
 def test_parallel_cases_give_the_same_numbers_as_one_at_a_time(tmp_path) -> None:
     alone = run_batch(REFERENCE, jobs=1, batch_directory=tmp_path)
+    assert alone["error"] is None
     together = run_batch(
         REFERENCE,
         jobs=2,
