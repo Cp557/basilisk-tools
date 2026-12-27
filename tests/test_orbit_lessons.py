@@ -19,6 +19,7 @@ from Basilisk.simulation import (
     planetEphemeris,
     spacecraft,
     spiceInterface,
+    svIntegrators,
     zeroWindModel,
 )
 from Basilisk.utilities import (
@@ -29,6 +30,8 @@ from Basilisk.utilities import (
     simIncludeGravBody,
     simSetPlanetEnvironment,
 )
+from Basilisk.utilities.supportDataTools.dataFetcher import DataFile, get_path
+from flights import fly, make_craft, make_simulation
 
 DAY_S = 86_400.0
 RADIUS_M = 6_778_136.6
@@ -49,8 +52,10 @@ def turning_earth(rate_rad_s):
 
 
 @cache
-def position_after_a_day(step_s, rate_rad_s=orbitalMotion.OMEGA_EARTH):
-    """Fly a low orbit about a point-mass Earth; return its place from Earth."""
+def position_after_a_day(
+    step_s, rate_rad_s=orbitalMotion.OMEGA_EARTH, *, degree=0, precise=False
+):
+    """Fly a low orbit in Earth's field; return its place from Earth."""
     simulation = SimulationBaseClass.SimBaseClass()
     process = simulation.CreateNewProcess("process")
     process.addTask(simulation.CreateNewTask("task", macros.sec2nano(step_s)))
@@ -58,9 +63,15 @@ def position_after_a_day(step_s, rate_rad_s=orbitalMotion.OMEGA_EARTH):
     factory = simIncludeGravBody.gravBodyFactory()
     earth = factory.createEarth()
     earth.isCentralBody = True
+    if degree:
+        earth.useSphericalHarmonicsGravityModel(
+            str(get_path(DataFile.LocalGravData.GGM03S)), degree
+        )
     earth.planetBodyInMsg.subscribeTo(ephemeris.planetOutMsgs[0])
     craft = spacecraft.Spacecraft()
     factory.addBodiesTo(craft)
+    if precise:
+        craft.setIntegrator(svIntegrators.svIntegratorRKF78(craft))
     elements = orbitalMotion.ClassicElements()
     elements.a, elements.e, elements.i = 7.0e6, 0.001, np.radians(55.0)
     elements.Omega, elements.omega, elements.f = 0.7, 0.5, 0.0
@@ -84,16 +95,39 @@ def test_a_turning_planet_does_not_disturb_an_orbit() -> None:
     assert np.linalg.norm(turning - position_after_a_day(0.5)) < 0.05
 
 
+@pytest.mark.parametrize("degree", [0, 8])
+def test_the_integrator_sets_the_error_of_gravity(degree) -> None:
+    def error_m(step_s, precise):
+        flown = position_after_a_day(step_s, degree=degree, precise=precise)
+        reference = position_after_a_day(5.0, degree=degree, precise=True)
+        return np.linalg.norm(flown - reference)
+
+    assert 5.0 < error_m(20.0, precise=False) < 15.0
+    assert error_m(60.0, precise=False) > 1000.0
+    assert error_m(20.0, precise=True) < 0.01
+    assert error_m(60.0, precise=True) < 0.1
+
+
 # Several bodies
 
 
 def fly_low(
-    *modules, earth=None, sun=None, drag=False, central=True, seconds=3600.0
+    *modules,
+    earth=None,
+    sun=None,
+    drag=False,
+    central=True,
+    seconds=3600.0,
+    step_s=10.0,
+    boost=1.0,
 ) -> SimpleNamespace:
-    """Fly 400 km up in 10 s steps, running modules that read the craft before it."""
+    """Start 400 km up, running modules that read the craft before it.
+
+    The orbit is a circle unless the starting speed is boosted.
+    """
     simulation = SimulationBaseClass.SimBaseClass()
     process = simulation.CreateNewProcess("process")
-    process.addTask(simulation.CreateNewTask("task", macros.sec2nano(10.0)))
+    process.addTask(simulation.CreateNewTask("task", macros.sec2nano(step_s)))
     factory = simIncludeGravBody.gravBodyFactory()
     planet = factory.createEarth()
     planet.isCentralBody = central
@@ -104,8 +138,9 @@ def fly_low(
         factory.createSun().planetBodyInMsg.subscribeTo(sun)
     craft = spacecraft.Spacecraft()
     factory.addBodiesTo(craft)
+    craft.setIntegrator(svIntegrators.svIntegratorRKF78(craft))
     craft.hub.r_CN_NInit = [RADIUS_M, 0.0, 0.0]
-    craft.hub.v_CN_NInit = [0.0, np.sqrt(planet.mu / RADIUS_M), 0.0]
+    craft.hub.v_CN_NInit = [0.0, boost * np.sqrt(planet.mu / RADIUS_M), 0.0]
     for module in modules:
         module.addSpacecraftToModel(craft.scStateOutMsg)
         simulation.AddModelToTask("task", module, 2)
@@ -176,23 +211,102 @@ def test_spice_puts_the_origin_at_the_barycenter() -> None:
 # Air and ground
 
 
-def test_the_ready_made_atmosphere_only_fits_near_the_ground() -> None:
-    ready_made = exponentialAtmosphere.ExponentialAtmosphere()
-    simSetPlanetEnvironment.exponentialAtmosphere(ready_made, "earth")
-    measured = msisAtmosphere.MsisAtmosphere()
+def measured_air(craft_messages, *, polar_radius=None):
+    """Make the NRLMSISE-00 air of a quiet Sun; return it with its inputs."""
+    model = msisAtmosphere.MsisAtmosphere()
     quiet = [4.0] * 21 + [70.0] * 2  # 21 Ap values, then two F10.7 values
-    weather = [
+    inputs = [
         messaging.SwDataMsg().write(messaging.SwDataMsgPayload(dataValue=value))
         for value in quiet
     ]
-    for place, message in enumerate(weather):
-        measured.swDataInMsgs[place].subscribeTo(message)
+    for place, message in enumerate(inputs):
+        model.swDataInMsgs[place].subscribeTo(message)
+    if polar_radius:
+        inputs.append(turning_at_origin())
+        model.planetPosInMsg.subscribeTo(inputs[-1])
+        model.setPlanetPolarRadius(polar_radius)
+    for message in craft_messages:
+        model.addSpacecraftToModel(message)
+    return model, inputs
+
+
+def densities(places, **how):
+    """Return the air's density at each height (m) and latitude (degrees)."""
+    crafts = []
+    for height_m, latitude_deg in places:
+        angle, radius = np.radians(latitude_deg), 6_378_136.6 + height_m
+        crafts.append(
+            make_craft(r_CN_NInit=[radius * np.cos(angle), 0.0, radius * np.sin(angle)])
+        )
+    model, inputs = measured_air([craft.scStateOutMsg for craft in crafts], **how)
+    fly(make_simulation(1.0, *crafts, model), 0.0)
+    assert inputs
+    return np.array([message.read().neutralDensity for message in model.envOutMsgs])
+
+
+def test_msis_air_is_too_thick_away_from_the_equator_until_flattened() -> None:
+    places = [(400e3, latitude) for latitude in (0.0, 45.0, 90.0)]
+    ratio = densities(places) / densities(places, polar_radius=6_356_752.3)
+    assert ratio[0] == pytest.approx(1.0)
+    assert 1.2 < ratio[1] < 1.4
+    assert 1.4 < ratio[2] < 1.8
+
+
+def test_msis_density_jumps_at_500_km() -> None:
+    lower, below, above = densities(
+        [(499_990.0, 45.0), (499_999.0, 45.0), (500_001.0, 45.0)]
+    )
+    assert 0.999 < below / lower < 1.0
+    assert 1.001 < above / below < 1.03
+
+
+@pytest.mark.parametrize("step_s", [20.0, 10.0])
+def test_the_midpoint_setting_reads_air_too_high_in_a_circular_orbit(step_s) -> None:
+    def density(midpoint):
+        atmosphere = air()
+        atmosphere.setExtrapolateScStateToStepMidpoint(midpoint)
+        fly_low(atmosphere, step_s=step_s)
+        return atmosphere.envOutMsgs[0].read().neutralDensity
+
+    speed_squared = orbitalMotion.MU_EARTH * 1e9 / RADIUS_M
+    raised_m = speed_squared * step_s**2 / (8 * RADIUS_M)
+    assert raised_m == pytest.approx(400.0 * (step_s / 20.0) ** 2, rel=0.1)
+    assert density(False) == pytest.approx(1e-11, rel=1e-4)
+    assert density(True) == pytest.approx(
+        1e-11 * np.exp(-raised_m / 60_000.0), rel=1e-4
+    )
+
+
+def test_the_ready_made_atmosphere_only_fits_near_the_ground() -> None:
+    ready_made = exponentialAtmosphere.ExponentialAtmosphere()
+    simSetPlanetEnvironment.exponentialAtmosphere(ready_made, "earth")
+    measured, _inputs = measured_air([])
     fly_low(ready_made, measured, seconds=0.0)
     thin, real = (
         module.envOutMsgs[0].read().neutralDensity for module in (ready_made, measured)
     )
     assert 1e-13 < real < 1e-12
     assert thin < 1e-7 * real
+
+
+@pytest.mark.parametrize(
+    ("boost", "smallest", "largest"), [(1.0, 50.0, np.inf), (1.3, 0.0, 0.5)]
+)
+def test_the_midpoint_setting_helps_drag_only_in_an_eccentric_orbit(
+    boost, smallest, largest
+) -> None:
+    def position(step_s, midpoint):
+        atmosphere = air(density=4e-14)  # for a spacecraft of 1 kg
+        atmosphere.setExtrapolateScStateToStepMidpoint(midpoint)
+        return fly_low(
+            atmosphere, drag=True, step_s=step_s, boost=boost, seconds=DAY_S
+        ).position
+
+    truth = position(1.0, True)
+    held_m, midpoint_m = (
+        np.linalg.norm(position(20.0, midpoint) - truth) for midpoint in (False, True)
+    )
+    assert smallest < midpoint_m / held_m < largest
 
 
 def turning_at_origin():

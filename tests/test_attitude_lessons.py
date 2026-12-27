@@ -458,6 +458,52 @@ def test_joint_twists_four_times_its_gain_until_switched_off() -> None:
     assert angle_deg(*fly_joined(0.02, 60.0, twist_nm=0.01, status=0)) > 90.0
 
 
+def test_one_joint_docks_and_releases() -> None:
+    first = make_craft()
+    # The gap of 0.1 m closes in 5 s.
+    second = make_craft(30.0, r_CN_NInit=[1.1, 0.0, 0.0], v_CN_NInit=[-0.02, 0.0, 0.0])
+    joint = constraintDynamicEffector.ConstraintDynamicEffector()
+    joint.setR_P1B1_B1([0.5, 0.0, 0.0])
+    joint.setR_P2B2_B2([-0.5, 0.0, 0.0])
+    joint.setR_P2P1_B1Init([0.0, 0.0, 0.0])
+    joint.setK_d(1000.0)
+    joint.setC_d(200.0)
+    joint.setK_a(400.0)
+    joint.setC_a(200.0)
+    status = messaging.DeviceStatusMsg()
+    joint.effectorStatusInMsg.subscribeTo(status)
+    for craft in (first, second):
+        craft.addDynamicEffector(joint)
+    first.syncDynamicsIntegration(second)
+
+    def command(value):
+        now = simulation.TotalSim.CurrentNanos if simulation else 0
+        status.write(messaging.DeviceStatusMsgPayload(deviceStatus=value), now)
+
+    def motion():
+        one, other = state_of(first), state_of(second)
+        return other.r_BN_N[0] - one.r_BN_N[0], np.array([one.v_BN_N, other.v_BN_N])
+
+    simulation = None
+    command(0)
+    simulation = make_simulation(0.01, joint, first, second)
+    fly(simulation, 3.0)
+    assert motion()[1][1, 0] == -0.02
+    apart_m = motion()[0]
+    command(1)
+    fly(simulation, 3.01)
+    # The pull starts at K_d times the gap, plus C_d times the closing speed.
+    pull_n = 1000.0 * (apart_m - 1.0) - 200.0 * 0.02
+    assert -(motion()[1][1, 0] + 0.02) * 30.0 / 0.01 == pytest.approx(pull_n, rel=0.1)
+    fly(simulation, 60.0)
+    together_m, held = motion()
+    assert together_m == pytest.approx(1.0, abs=1e-6)
+    assert held[:, 0] == pytest.approx(-0.02 * 30.0 / 80.0)
+    command(0)
+    fly(simulation, 120.0)
+    assert np.array_equal(motion()[1], held)
+
+
 def test_joint_damping_c_d_adds_angular_momentum_at_any_step() -> None:
     spin = np.array([0.0, 0.02, 0.05])
 
@@ -722,8 +768,8 @@ def test_sunlight_models_share_a_solar_flux(model) -> None:
     assert force * LIGHT_M_S == pytest.approx(1361.0, rel=1e-6)
 
 
-def shadowed_speed(step_s):
-    """Coast into Earth's shadow; return the speed sunlight gave by then."""
+def fly_into_shadow(step_s, *, midpoint=False, shadow_first=True):
+    """Coast into Earth's shadow; return the speed sunlight gave and the entry time."""
     sun = messaging.SpicePlanetStateMsg().write(
         messaging.SpicePlanetStateMsgPayload(PositionVector=[AU_M, 0.0, 0.0])
     )
@@ -737,17 +783,38 @@ def shadowed_speed(step_s):
     shadow.sunInMsg.subscribeTo(sun)
     shadow.addPlanetToModel(earth)
     shadow.addSpacecraftToModel(craft.scStateOutMsg)
+    shadow.setExtrapolateScStateToStepMidpoint(midpoint)
+    recorder = shadow.eclipseOutMsgs[0].recorder()
     light = radiationPressure.RadiationPressure()
     light.setUseCannonballModel()
     light.area, light.coefficientReflection = 1e4, 1.0
     light.sunEphmInMsg.subscribeTo(sun)
     light.sunEclipseInMsg.subscribeTo(shadow.eclipseOutMsgs[0])
     craft.addDynamicEffector(light)
-    fly(make_simulation(step_s, shadow, light, craft), 60.0)
-    return -state_of(craft).v_BN_N[0]
+    order = (shadow, light, craft) if shadow_first else (light, craft, shadow)
+    fly(make_simulation(step_s, *order, recorder), 60.0)
+    # The light falls all the way through entry, so half of it marks one time.
+    entry_s = np.interp(
+        -0.5, -np.array(recorder.illuminationFactor), recorder.times() * 1e-9
+    )
+    return SimpleNamespace(speed=-state_of(craft).v_BN_N[0], entry_s=entry_s)
 
 
 def test_a_held_shadow_converges_in_proportion_to_the_step() -> None:
-    reference = shadowed_speed(0.05)
-    coarse, fine = (shadowed_speed(step) - reference for step in (4.0, 2.0))
+    reference = fly_into_shadow(0.05).speed
+    coarse, fine = (fly_into_shadow(step).speed - reference for step in (4.0, 2.0))
     assert coarse / fine == pytest.approx(2.0, rel=0.1)
+
+
+@pytest.mark.parametrize(
+    ("order", "steps_late"),
+    [
+        ({"midpoint": False}, 1.0),
+        ({"midpoint": True}, 0.5),
+        ({"shadow_first": False}, 0.0),
+    ],
+)
+def test_a_model_before_the_spacecraft_records_shadow_late(order, steps_late) -> None:
+    truth = fly_into_shadow(0.05, shadow_first=False).entry_s
+    late_s = fly_into_shadow(2.0, **order).entry_s - truth
+    assert late_s == pytest.approx(2.0 * steps_late, abs=0.02)
