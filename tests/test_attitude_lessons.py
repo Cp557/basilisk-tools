@@ -22,52 +22,23 @@ from Basilisk.simulation import (
     magneticFieldWMM,
     radiationPressure,
     reactionWheelStateEffector,
-    spacecraft,
     spinningBodyNDOFStateEffector,
     thrusterDynamicEffector,
     thrusterStateEffector,
 )
 from Basilisk.utilities import (
     RigidBodyKinematics,
-    SimulationBaseClass,
-    macros,
     orbitalMotion,
     simIncludeGravBody,
 )
 from Basilisk.utilities.supportDataTools.dataFetcher import DataFile, get_path
+from flights import INERTIA, MASS_KG, fly, make_craft, make_simulation
 
-MASS_KG = 50.0
-INERTIA = np.diag([4.0, 5.0, 6.0])
 ROTOR = 0.05
 WHEEL_TORQUE_NM = 0.02
 SKEW_AXES = np.array([[1.0, 0.0, 0.0], [0.6, 0.8, 0.0], [0.0, 0.6, 0.8]])
 AU_M = 149_597_870_700.0
 LIGHT_M_S = 299_792_458.0
-
-
-def make_craft(mass=MASS_KG, inertia=INERTIA, **initial):
-    craft = spacecraft.Spacecraft()
-    craft.hub.mHub = mass
-    craft.hub.IHubPntBc_B = inertia.tolist()
-    for name, value in initial.items():
-        setattr(craft.hub, name, list(value))
-    return craft
-
-
-def make_simulation(step_s, *modules):
-    """Schedule modules in order in one task."""
-    simulation = SimulationBaseClass.SimBaseClass()
-    process = simulation.CreateNewProcess("process")
-    process.addTask(simulation.CreateNewTask("task", macros.sec2nano(step_s)))
-    for place, module in enumerate(modules):
-        simulation.AddModelToTask("task", module, 100 - place)
-    simulation.InitializeSimulation()
-    return simulation
-
-
-def fly(simulation, until_s):
-    simulation.ConfigureStopTime(macros.sec2nano(until_s))
-    simulation.ExecuteSimulation()
 
 
 def state_of(craft):

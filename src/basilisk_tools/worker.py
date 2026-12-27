@@ -20,13 +20,17 @@ def _write_outcome(path: Path, *, exit_code: int, error: dict[str, str] | None) 
     path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
 
 
-def execute_scenario(scenario_path: Path, outcome_path: Path) -> int:
-    """Execute a scenario with normal script globals and record its outcome."""
+def run_as_main(scenario_path: Path) -> None:
+    """Run a script as `python script.py` would."""
     sys.argv = [str(scenario_path)]
     sys.path[0] = str(scenario_path.parent)
+    runpy.run_path(str(scenario_path), run_name="__main__")
 
+
+def execute_scenario(scenario_path: Path, outcome_path: Path) -> int:
+    """Execute a scenario with normal script globals and record its outcome."""
     try:
-        runpy.run_path(str(scenario_path), run_name="__main__")
+        run_as_main(scenario_path)
     except SystemExit as error:
         if error.code is None:
             exit_code = 0

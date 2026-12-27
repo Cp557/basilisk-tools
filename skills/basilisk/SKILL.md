@@ -20,6 +20,8 @@ Read only what the task needs:
   gravity, moving planets, drag, and burns
 - [attitude-dynamics.md](references/attitude-dynamics.md): turning, reaction
   wheels, magnetic torque bars, thrusters, propellant, joined spacecraft, and hinged bodies
+- [subsystems.md](references/subsystems.md): sensor noise, power, momentum dumping,
+  formation control, and MuJoCo scenes
 - [telemetry.md](references/telemetry.md): recording, exporting, and diagnosing
   simulation data
 - [verification.md](references/verification.md): checks, tolerances, and claims
@@ -37,8 +39,7 @@ Read only what the task needs:
    reimplemented in scenario code.
 3. Make units, frames, central bodies, time conventions, assumptions, and
    excluded effects explicit.
-4. Connect messages and attach recorders before initialization. Separate
-   configuration from execution when inspection is needed.
+4. Connect messages and attach recorders before initialization.
 5. Gather the narrowest relevant evidence:
 
 ```bash
@@ -52,8 +53,8 @@ bsk batch path/to/scenario.py --against values.json --json
 6. After a correction, rerun the failed command and report the configuration,
    evidence, and remaining limitations.
 
-`inspect`, `verify`, and `batch` need a scenario that declares what they read.
-Exit code 2 (`supported: false`) means it does not, which is not a fault: continue
+`run` and `inspect` take any script; `verify` and `batch` need one that declares what
+they read. Exit code 2 (`supported: false`) is not a fault: read the `reason`, continue
 with source review and run evidence, and do not invent structure or checks.
 
 ## Evidence rules

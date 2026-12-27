@@ -1,6 +1,7 @@
 """Command-line entry point for Basilisk Tools."""
 
 import json
+from itertools import groupby
 from pathlib import Path
 from typing import Annotated
 
@@ -182,6 +183,55 @@ def _tool_result_exit_code(payload: dict[str, object]) -> int:
     return 0
 
 
+def _render_inspection(report: dict[str, object]) -> None:
+    if report["error"]:
+        error = report["error"]
+        console.print(
+            f"Inspection error: {error['type']}: {error['message']}", markup=False
+        )
+    elif not report["supported"]:
+        console.print(f"Inspection unsupported: {report['reason']}")
+    if report.get("cases"):
+        console.print(f"Scenario: {report['scenario']}", markup=False)
+    for case in report.get("cases", []):
+        console.print(f"Case: {case['name']}", markup=False)
+        if "stop_time_s" in case["metadata"]:
+            console.print(f"  First run stops at {case['metadata']['stop_time_s']:g} s")
+        _render_structure(case["runtime"])
+        console.print(f"  Declared telemetry: {len(case['telemetry'])}")
+    for limitation in report.get("limitations", []):
+        console.print(f"Note: {limitation}")
+
+
+def _module_name(module: dict[str, object]) -> str:
+    return f"{module['tag'] or 'untagged'} ({module['type']})"
+
+
+def _render_structure(runtime: dict[str, object]) -> None:
+    if not runtime["supported"]:
+        console.print(f"  Runtime inspection unavailable: {runtime['reason']}")
+        return
+    for (process, task, period), modules in groupby(
+        runtime["modules"],
+        key=lambda item: (item["process"], item["task"], item["task_period_s"]),
+    ):
+        console.print(f"  {process} / {task}, every {period:g} s", markup=False)
+        for module in modules:
+            console.print(
+                f"  {module['execution_index']:>4}  {_module_name(module)}",
+                markup=False,
+            )
+    console.print(f"  Message connections: {len(runtime['message_connections'])}")
+    for title, inputs in (
+        ("Unlinked inputs", runtime["unlinked_inputs"]),
+        ("Unresolved inputs", runtime["unresolved_inputs"]),
+    ):
+        names = [f"{item['module']}.{item['name']}" for item in inputs]
+        console.print(f"  {title}: {', '.join(names) or 'none'}", markup=False)
+    names = [_module_name(module) for module in runtime["unscheduled_modules"]]
+    console.print(f"  Unscheduled modules: {', '.join(names) or 'none'}", markup=False)
+
+
 @app.command("inspect")
 def inspect_command(
     scenario: Annotated[
@@ -192,7 +242,7 @@ def inspect_command(
             dir_okay=False,
             readable=True,
             resolve_path=True,
-            help="Instrumented Python scenario to inspect.",
+            help="Trusted Python scenario to inspect.",
         ),
     ],
     timeout: Annotated[
@@ -204,37 +254,12 @@ def inspect_command(
         typer.Option("--json", help="Emit machine-readable JSON."),
     ] = False,
 ) -> None:
-    """Inspect configured Basilisk structure without running the simulation."""
+    """Show the Basilisk structure a script builds, without running its simulation."""
     report = inspect_scenario(scenario, timeout_seconds=timeout)
     if json_output:
         typer.echo(json.dumps(report, indent=2, sort_keys=True))
-    elif report.get("error"):
-        error = report["error"]
-        console.print(f"Inspection error: {error['type']}: {error['message']}")
-    elif not report.get("supported"):
-        console.print(f"Inspection unsupported: {report['reason']}")
     else:
-        console.print(f"Scenario: {report['scenario']}")
-        for case in report["cases"]:
-            runtime = case["runtime"]
-            console.print(f"Case: {case['name']}")
-            if not runtime["supported"]:
-                console.print(f"  Runtime inspection unavailable: {runtime['reason']}")
-                continue
-            table = Table("Order", "Process", "Task", "Period (s)", "Module")
-            for module in runtime["modules"]:
-                table.add_row(
-                    str(module["execution_index"]),
-                    str(module["process"]),
-                    str(module["task"]),
-                    str(module["task_period_s"]),
-                    str(module["tag"]),
-                )
-            console.print(table)
-            console.print(
-                f"  Message connections: {len(runtime['message_connections'])}; "
-                f"declared telemetry: {len(case['telemetry'])}"
-            )
+        _render_inspection(report)
 
     exit_code = _tool_result_exit_code(report)
     if exit_code:

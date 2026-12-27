@@ -15,7 +15,7 @@ simulation.AddModelToTask(task_name, recorder)
 - Choose a sampling interval that resolves the behavior being measured without
   embedding a large history in JSON output.
 - Keep the producer and recorder schedule ordering deliberate. Confirm the
-  connection and execution order with `bsk inspect` when instrumented.
+  connection and execution order with `bsk inspect`.
 - Convert `recorder.times()` from nanoseconds with `macros.NANO2SEC`.
 - `message.read()` returns a live view, not a copy. Copy its values before
   stepping on or before the simulation goes out of scope.
@@ -43,8 +43,8 @@ singularities or wrapping applied during derivation.
 
 ## Diagnose bad telemetry
 
-1. Use `bsk inspect scenario.py --json` to confirm the recorder and its source
-   message appear in `message_connections`.
+1. Use `bsk inspect scenario.py --json` to confirm that the recorder is on a task and
+   not in `unscheduled_modules`.
 2. Confirm the producer runs at or before the required sample times.
 3. Read `stderr.log` and `stdout.log`, then inspect sample count, timestamps, and
    first/last records directly.
