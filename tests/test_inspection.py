@@ -113,6 +113,45 @@ def test_a_monte_carlo_is_built_once_and_its_archive_is_kept(tmp_path: Path) -> 
     assert (archive / "run0.data").read_text() == "the last campaign"
 
 
+@pytest.mark.parametrize(
+    ("run", "missed"),
+    [
+        ("executeSimulations()", ["initial states", "sensors the same noise"]),
+        ("setShouldDisperseSeeds(True); executeSimulations()", ["initial states"]),
+        ("runInitialConditions([3])", []),
+    ],
+)
+def test_a_campaign_is_read_for_what_it_leaves_the_same(
+    tmp_path: Path, run: str, missed: list[str]
+) -> None:
+    report = inspect_script(
+        tmp_path,
+        "from Basilisk.simulation import spacecraft",
+        "from Basilisk.utilities.MonteCarlo.Dispersions import UniformDispersion",
+        "craft = spacecraft.Spacecraft()",
+        "simulation.AddModelToTask('task', craft)",
+        "navigator = simpleNav.SimpleNav()",
+        "navigator.PMatrix = [[1e-3 * (i == j) for i in range(18)] for j in range(18)]",
+        "navigator.walkBounds = [1.0] * 18",
+        "navigator.scStateInMsg.subscribeTo(craft.scStateOutMsg)",
+        "simulation.AddModelToTask('task', navigator)",
+        "simulation.InitializeSimulation()",
+        "campaign = Controller()",
+        "campaign.setSimulationFunction(lambda: simulation)",
+        "campaign.setExecutionFunction(lambda built: built.ExecuteSimulation())",
+        "campaign.addDispersion(UniformDispersion('craft.hub.mHub', [1.0, 2.0]))",
+        *(f"campaign.{call}" for call in run.split("; ")),
+    )
+
+    messages = [
+        trap["message"]
+        for trap in report["cases"][0]["runtime"]["traps"]
+        if trap["trap"] == "wasted_campaign"
+    ]
+    assert len(messages) == len(missed)
+    assert all(part in text for part, text in zip(missed, messages, strict=True))
+
+
 def test_a_script_that_uses_other_processes_is_unsupported(tmp_path: Path) -> None:
     report = inspect_script(
         tmp_path, "import multiprocessing", "multiprocessing.Process().start()"

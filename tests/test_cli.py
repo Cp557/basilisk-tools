@@ -171,6 +171,7 @@ def test_inspect_renders_an_ordinary_script() -> None:
     assert "Scenario: ordinary" in result.stdout
     assert "First run stops at 100 s" in result.stdout
     assert "Unscheduled modules: forgotten (ExtForceTorque), Rec:" in result.stdout
+    assert "Trap: Rec:SCStatesMsg (SCStatesMsgRecorder) is on no task" in result.stdout
     assert "What it changes, builds, or runs later is not shown" in result.stdout
 
 

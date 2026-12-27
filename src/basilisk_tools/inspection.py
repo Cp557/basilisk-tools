@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import patch
 
 from basilisk_tools.child import call_tool_worker
+from basilisk_tools.traps import Campaign, Module, Structure, class_names, find_traps
 
 DEFAULT_INSPECTION_TIMEOUT_SECONDS = 60.0
 
@@ -25,20 +26,17 @@ def _endpoint(endpoint: dict[str, Any]) -> dict[str, Any]:
 
 
 def live_objects(class_name: str) -> Iterator[Any]:
-    """Yield every live Python object whose class or base class has this name.
-
-    Each Basilisk module wraps its own SysModel class, so isinstance cannot be used.
-    """
+    """Yield every live Python object whose class or base class has this name."""
     for item in gc.get_objects():
-        if any(base.__name__ == class_name for base in type(item).__mro__):
+        if class_name in class_names(item):
             yield item
 
 
-def _module_types(simulation: Any) -> list[str]:
-    """Name each module's Python class, in execution order."""
+def _scheduled_modules(simulation: Any) -> list[Any]:
+    """List each module's Python object, in execution order."""
     tasks = {task.Name: task for task in simulation.TaskList}
     return [
-        type(model).__name__
+        model
         for process in simulation.TotalSim.processList
         for record in process.processTasks
         for model, _ in sorted(
@@ -52,7 +50,7 @@ def _module_types(simulation: Any) -> list[str]:
     ]
 
 
-def _unscheduled_modules() -> list[dict[str, str]]:
+def _unscheduled_modules() -> list[Any]:
     """List live modules that no task of any live simulation updates."""
     scheduled = {
         id(model)
@@ -61,11 +59,36 @@ def _unscheduled_modules() -> list[dict[str, str]]:
         for model in task.TaskModels
     }
     modules = [
-        {"tag": module.ModelTag, "type": type(module).__name__}
-        for module in live_objects("SysModel")
-        if id(module) not in scheduled
+        module for module in live_objects("SysModel") if id(module) not in scheduled
     ]
-    return sorted(modules, key=lambda module: (module["type"], module["tag"]))
+    return sorted(modules, key=lambda module: (type(module).__name__, module.ModelTag))
+
+
+def _structure(
+    simulation: Any,
+    graph: dict[str, Any],
+    unscheduled: list[Any],
+    campaign: Campaign | None,
+) -> Structure:
+    """Pair the graph with the live modules it describes."""
+    modules = [
+        Module(place, item, record)
+        for place, (item, record) in enumerate(
+            zip(_scheduled_modules(simulation), graph["modules"], strict=True)
+        )
+    ]
+    by_id = {module.record["id"]: module for module in modules}
+    return Structure(
+        modules=modules,
+        links=[
+            (by_id[edge["sourceOwner"]], by_id[edge["targetOwner"]])
+            for edge in graph["edges"]
+        ],
+        unresolved_inputs=graph["unresolvedInputs"],
+        unscheduled=unscheduled,
+        stop_time_s=simulation.StopTime * 1e-9,
+        campaign=campaign,
+    )
 
 
 def _connection_graph(simulation: Any) -> dict[str, Any]:
@@ -78,8 +101,10 @@ def _connection_graph(simulation: Any) -> dict[str, Any]:
         )
 
 
-def inspect_simulation(simulation: Any) -> dict[str, Any]:
-    """Extract only structure provided by Basilisk's runtime graph."""
+def inspect_simulation(
+    simulation: Any, campaign: Campaign | None = None
+) -> dict[str, Any]:
+    """Extract the structure in Basilisk's runtime graph, and the traps in it."""
     if not hasattr(simulation, "GetMessageConnectionGraph"):
         return {
             "supported": False,
@@ -87,14 +112,15 @@ def inspect_simulation(simulation: Any) -> dict[str, Any]:
         }
 
     graph = _connection_graph(simulation)
+    unscheduled = _unscheduled_modules()
+    structure = _structure(simulation, graph, unscheduled, campaign)
     modules = []
     processes: dict[str, dict[str, Any]] = {}
-    for module, module_type in zip(
-        graph["modules"], _module_types(simulation), strict=True
-    ):
+    for scheduled in structure.modules:
+        module = scheduled.record
         module_record = {
             "tag": module["tag"],
-            "type": module_type,
+            "type": scheduled.kind,
             "process": module["processName"],
             "process_priority": module["processPriority"],
             "task": module["taskName"],
@@ -149,7 +175,11 @@ def inspect_simulation(simulation: Any) -> dict[str, Any]:
         ],
         "unlinked_inputs": [_endpoint(item) for item in graph["unlinkedInputs"]],
         "unresolved_inputs": [_endpoint(item) for item in graph["unresolvedInputs"]],
-        "unscheduled_modules": _unscheduled_modules(),
+        "unscheduled_modules": [
+            {"tag": module.ModelTag, "type": type(module).__name__}
+            for module in unscheduled
+        ],
+        "traps": find_traps(structure),
     }
 
 

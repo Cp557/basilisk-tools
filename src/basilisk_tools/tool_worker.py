@@ -21,8 +21,11 @@ from basilisk_tools.instrumentation import (
     unsupported_payload,
 )
 from basilisk_tools.results import SCHEMA_VERSION
+from basilisk_tools.traps import Campaign
 
 STRUCTURE_LIMITATIONS = [
+    "Traps are only the ones that can be told from the structure. No trap does not "
+    "mean that the script is right, and you may have meant one that is listed.",
     "An unlinked input may be optional; Basilisk does not say which are.",
     "An unresolved input is linked, but Basilisk cannot name its source: a message "
     "made by the script, or one inside another object, such as a single wheel's.",
@@ -50,7 +53,7 @@ def _inspect(path: Path) -> dict[str, Any]:
     try:
         run_to_first_run(path)
     except FirstRun as first_run:
-        return _script_payload(path, [first_run.simulation])
+        return _script_payload(path, [first_run.simulation], first_run.campaign)
     except OtherProcess:
         reason = "The script starts another process, which inspection cannot follow."
     except BaseException as error:
@@ -62,7 +65,9 @@ def _inspect(path: Path) -> dict[str, Any]:
     return unsupported_payload(path, reason)
 
 
-def _script_payload(path: Path, simulations: list[Any]) -> dict[str, Any]:
+def _script_payload(
+    path: Path, simulations: list[Any], campaign: Campaign | None = None
+) -> dict[str, Any]:
     return {
         "schema_version": SCHEMA_VERSION,
         "supported": True,
@@ -73,7 +78,7 @@ def _script_payload(path: Path, simulations: list[Any]) -> dict[str, Any]:
             {
                 "name": f"simulation {number}",
                 "metadata": {"stop_time_s": simulation.StopTime * 1e-9},
-                "runtime": inspect_simulation(simulation),
+                "runtime": inspect_simulation(simulation, campaign),
                 "telemetry": [],
             }
             for number, simulation in enumerate(simulations, start=1)

@@ -230,6 +230,8 @@ def _render_structure(runtime: dict[str, object]) -> None:
         console.print(f"  {title}: {', '.join(names) or 'none'}", markup=False)
     names = [_module_name(module) for module in runtime["unscheduled_modules"]]
     console.print(f"  Unscheduled modules: {', '.join(names) or 'none'}", markup=False)
+    for trap in runtime["traps"]:
+        console.print(f"  Trap: {trap['message']}", markup=False)
 
 
 @app.command("inspect")
