@@ -15,9 +15,10 @@ spacecraft, and hinged bodies. Checked on Basilisk 2.13.0; most fail silently.
   Written before that run, it acts over the step that ends at `now`, a step early.
 - Input messages are held for the whole task step, so a model that depends on
   one, such as a magnetic field or an eclipse's shadow, converges only in
-  proportion to the step. For atmospheres, winds, magnetic fields, `eclipse`, and
-  `solarFlux`, call `setExtrapolateScStateToStepMidpoint(True)`: the error then
-  falls with the square of the step. Run them before the spacecraft, at its period.
+  proportion to the step. For winds, magnetic fields, `eclipse`, and `solarFlux`, call
+  `setExtrapolateScStateToStepMidpoint(True)`: the error then falls with the square of
+  the step. Run them before the spacecraft, at its period. For air, see
+  [orbit-propagation.md](orbit-propagation.md).
 
 ## Reaction wheels
 
@@ -63,7 +64,11 @@ For `constraintDynamicEffector`:
 - `C_d` adds a little angular momentum while the joint point slides, and a shorter
   step does not remove it. `K_d`, `K_a`, and `C_a` do not. When checking
   conservation, compare with a run at a tiny `C_d`.
-- `effectorStatusInMsg` set to 0 releases the joint.
+- One joint can dock, release, and dock again. Write 0 to `effectorStatusInMsg` while
+  apart, 1 to hold, and 0 to let go, which adds no push.
+- Status 1 pulls to the pose set in `setR_P2P1_B1Init` and `setSigma_B2B1Init`, not to
+  the pose at that moment. Switch it on when the bodies are there: a gap of 0.5 m at a
+  `K_d` of 1000 N/m starts with a pull of 500 N.
 - A step too long for the joint's stiffness or damping ends in NaN.
 
 ## Hinged bodies

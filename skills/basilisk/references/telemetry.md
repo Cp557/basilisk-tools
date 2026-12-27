@@ -16,6 +16,10 @@ simulation.AddModelToTask(task_name, recorder)
   embedding a large history in JSON output.
 - Run the recorder after its producer. `bsk inspect` shows the order, and names a
   recorder that is on no task and so stays empty.
+- An environment model that runs before the spacecraft, as its forces need, records what
+  the spacecraft met one step before the time stamp, or half a step with
+  `setExtrapolateScStateToStepMidpoint(True)`. To time an event such as entry into
+  shadow, record a second copy of the model that runs after the spacecraft.
 - Convert `recorder.times()` from nanoseconds with `macros.NANO2SEC`.
 - `message.read()` returns a live view, not a copy. Copy its values before
   stepping on or before the simulation goes out of scope.

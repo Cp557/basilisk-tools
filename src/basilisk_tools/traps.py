@@ -18,6 +18,8 @@ import numpy as np
 GROUND_AIR_CEILING_M = 200e3
 GROUND_AIR_SCALE_HEIGHT_M = 10e3
 GROUND_AIR_DENSITY = 0.1  # kg/m^3
+EARTH_EQUATOR_M, EARTH_POLE_M = 6_378_136.6, 6_356_752.3
+ROUND_EARTH_ERROR_M = 2e3
 EFFECTORS = {"DynamicEffector", "StateEffector"}
 EPHEMERIDES = ("SpiceInterface", "PlanetEphemeris")
 TRANSMITTERS = ("SimpleTransmitter", "SpaceToGroundTransmitter")
@@ -120,6 +122,27 @@ def _central_body(craft: Module) -> Any | None:
         if body.isCentralBody and not _is_named(body, "sun"):
             return body
     return None
+
+
+def _orbit(craft: Module) -> Any | None:
+    """Return the starting elements of an orbit about a planet, if they are set."""
+    from Basilisk.utilities import orbitalMotion
+
+    if craft.kind != "Spacecraft":
+        return None
+    planet, bodies = _central_body(craft), _bodies(craft)
+    if len(bodies) == 1 and not bodies[0].planetBodyInMsg.isLinked():
+        planet = bodies[0]  # Alone at the origin, it is central without being marked.
+    if (
+        planet is None
+        or _is_named(planet, "sun")
+        or not np.any(craft.item.hub.r_CN_NInit)
+    ):
+        return None
+    hub = craft.item.hub
+    return orbitalMotion.rv2elem(
+        planet.mu, np.ravel(hub.r_CN_NInit), np.ravel(hub.v_CN_NInit)
+    )
 
 
 def _is_named(body: Any, name: str) -> bool:
@@ -332,8 +355,6 @@ def _follows_the_planet(reader: Module) -> bool:
 
 
 def ground_air_in_orbit(structure: Structure) -> Iterator[str]:
-    from Basilisk.utilities import orbitalMotion
-
     for air in structure.of_kind("ExponentialAtmosphere"):
         if (
             air.item.scaleHeight > GROUND_AIR_SCALE_HEIGHT_M
@@ -341,13 +362,9 @@ def ground_air_in_orbit(structure: Structure) -> Iterator[str]:
         ):
             continue
         for craft in structure.producers(air):
-            planet = _central_body(craft) if craft.kind == "Spacecraft" else None
-            hub = craft.item.hub if planet else None
-            if hub is None or not np.any(hub.r_CN_NInit):
+            orbit = _orbit(craft)
+            if orbit is None:
                 continue
-            orbit = orbitalMotion.rv2elem(
-                planet.mu, np.ravel(hub.r_CN_NInit), np.ravel(hub.v_CN_NInit)
-            )
             height = orbit.rPeriap - air.item.planetRadius
             if height > GROUND_AIR_CEILING_M:
                 density = air.item.baseDensity * math.exp(
@@ -358,6 +375,27 @@ def ground_air_in_orbit(structure: Structure) -> Iterator[str]:
                     f"kg/m^3 at the {height / 1e3:.0f} km where {craft.name} flies "
                     "lowest: far too thin. Set baseDensity and scaleHeight for that "
                     "height, or use msisAtmosphere."
+                )
+
+
+def air_of_a_round_earth(structure: Structure) -> Iterator[str]:
+    for air in structure.of_kind("MsisAtmosphere"):
+        if air.item.getPlanetPolarRadius() > 0 or (
+            abs(air.item.planetRadius - EARTH_EQUATOR_M) > 1.0
+        ):
+            continue
+        for craft in structure.producers(air):
+            orbit = _orbit(craft)
+            if orbit is None:
+                continue
+            error = (EARTH_EQUATOR_M - EARTH_POLE_M) * math.sin(orbit.i) ** 2
+            if error > ROUND_EARTH_ERROR_M:
+                yield (
+                    f"{air.name} measures altitude from a sphere, so where "
+                    f"{craft.name} flies farthest from the equator it takes the "
+                    f"altitude {error / 1e3:.0f} km too low and the air too thick. "
+                    f"Call setPlanetPolarRadius({EARTH_POLE_M}), and connect "
+                    "planetPosInMsg."
                 )
 
 
@@ -502,6 +540,7 @@ CHECKS: tuple[Callable[[Structure], Iterator[str]], ...] = (
     falling_origin,
     stale_planet,
     ground_air_in_orbit,
+    air_of_a_round_earth,
     no_shadow,
     still_station,
     field_of_2019,

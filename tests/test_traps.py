@@ -17,6 +17,7 @@ from Basilisk.simulation import (
     imuSensor,
     magneticFieldWMM,
     magnetometer,
+    msisAtmosphere,
     partitionedStorageUnit,
     planetNav,
     simpleBattery,
@@ -262,6 +263,33 @@ def test_ground_air_is_named_in_orbit(height_m, expected) -> None:
     craft = orbiting_craft(height_m)
     air = exponentialAtmosphere.ExponentialAtmosphere()
     simSetPlanetEnvironment.exponentialAtmosphere(air, "earth")
+    air.addSpacecraftToModel(craft.scStateOutMsg)
+    assert traps(air, craft) == expected
+
+
+@pytest.mark.parametrize(
+    ("inclination_deg", "polar_radius_m", "expected"),
+    [
+        (90.0, None, ["air_of_a_round_earth"]),
+        (90.0, 6_356_752.3, []),
+        (5.0, None, []),
+    ],
+)
+def test_air_of_a_round_earth_is_named_off_the_equator(
+    inclination_deg, polar_radius_m, expected
+) -> None:
+    # tests/test_orbit_lessons.py shows how much too thick this air is.
+    craft, air = orbiting_craft(), msisAtmosphere.MsisAtmosphere()
+    # A lone body is central even when a script does not say so.
+    craft.gravField.gravBodies[0].isCentralBody = False
+    speed, angle = craft.hub.v_CN_NInit[1][0], np.radians(inclination_deg)
+    craft.hub.v_CN_NInit = [0.0, speed * np.cos(angle), speed * np.sin(angle)]
+    weather = messaging.SwDataMsg().write(messaging.SwDataMsgPayload(dataValue=70.0))
+    for place in range(23):
+        air.swDataInMsgs[place].subscribeTo(weather)
+    if polar_radius_m:
+        air.setPlanetPolarRadius(polar_radius_m)
+        air.planetPosInMsg.subscribeTo(message_at([0.0, 0.0, 0.0]))
     air.addSpacecraftToModel(craft.scStateOutMsg)
     assert traps(air, craft) == expected
 
