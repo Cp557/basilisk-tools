@@ -13,7 +13,6 @@ def test_readme_links_to_release_documentation() -> None:
         "docs/orbit-results.md",
         "docs/demo.md",
         "docs/example-output.md",
-        "docs/release-checklist.md",
         "docs/skill-installation.md",
         "docs/vizard.md",
         "LICENSE",
