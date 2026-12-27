@@ -95,8 +95,7 @@ Claude Code, and other Agent Skills-compatible tools. See the
 
 ## Project status
 
-The CLI, skill, demo, tests, and documentation form the `v0.1.0` release
-candidate.
+The current release is `v0.1.0`.
 
 ## Documentation
 
@@ -107,7 +106,6 @@ changing the code.
 [Architecture](docs/architecture.md) · [Results](docs/orbit-results.md) ·
 [Demo](docs/demo.md) · [JSON examples](docs/example-output.md) ·
 [Vizard](docs/vizard.md) · [Skill installation](docs/skill-installation.md) ·
-[Release checklist](docs/release-checklist.md) ·
 [MIT license](LICENSE)
 
 ## Scope and limitations
