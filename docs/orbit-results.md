@@ -1,7 +1,7 @@
 # Orbit-Propagation Results
 
 The reference scenario compares point-mass and degree-2 J2 Earth gravity using
-the same initial osculating orbit and Basilisk 2.12.2.
+the same initial osculating orbit and Basilisk 2.13.0.
 
 ## Configuration
 
@@ -27,7 +27,7 @@ not a high-degree Earth gravity model.
 | --- | ---: | ---: |
 | Point-mass relative Keplerian-energy drift | `7.97e-11` | `<= 1e-8` |
 | Point-mass relative angular-momentum drift | `3.94e-11` | `<= 5e-9` |
-| Point-mass absolute RAAN rate | `1.92e-19 rad/s` | `<= 1e-12 rad/s` |
+| Point-mass absolute RAAN rate | `1.88e-19 rad/s` | `<= 1e-12 rad/s` |
 | J2 fitted RAAN rate | `-8.348e-7 rad/s` | Theory: `-8.338e-7 rad/s` |
 | J2 RAAN-rate relative error | `0.117%` | `<= 2%` |
 | J2 relative angular-momentum-z drift | `3.95e-11` | `<= 5e-9` |

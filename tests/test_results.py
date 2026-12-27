@@ -6,6 +6,7 @@ from basilisk_tools.results import (
     RunMetadata,
     RunResult,
     RunStatus,
+    basilisk_warnings,
 )
 
 
@@ -28,6 +29,7 @@ def test_success_result_serializes_to_versioned_json() -> None:
         "run_id": "run-001",
         "schema_version": SCHEMA_VERSION,
         "status": "success",
+        "warnings": [],
     }
 
 
@@ -64,3 +66,10 @@ def test_metadata_serializes_nullable_basilisk_version() -> None:
 
     assert payload["schema_version"] == SCHEMA_VERSION
     assert payload["basilisk_version"] is None
+
+
+def test_warnings_are_found_in_colored_logs_once() -> None:
+    stdout = "\x1b[93mBSK_WARNING\x1b[0m: tank empty\n" * 2 + "WARNING: mine\n"
+    stderr = "module.py:1: \x1b[33;20mBSKDeprecationWarning: old name\x1b[0m\n  code\n"
+
+    assert basilisk_warnings(stdout, stderr) == ["tank empty", "old name"]

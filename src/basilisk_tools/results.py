@@ -1,11 +1,20 @@
 """Versioned structured result models shared by CLI commands."""
 
 import json
+import re
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import Any
 
 SCHEMA_VERSION = 1
+
+_COLOR = re.compile(r"\x1b\[[\d;]*m")
+_WARNING = re.compile(r"(?:BSK_WARNING|BSK\w*DeprecationWarning): (.*)")
+
+
+def basilisk_warnings(*logs: str) -> list[str]:
+    """Return each distinct warning that Basilisk printed, in order."""
+    return list(dict.fromkeys(_WARNING.findall(_COLOR.sub("", "\n".join(logs)))))
 
 
 class RunStatus(StrEnum):
@@ -57,6 +66,7 @@ class RunResult:
     exit_code: int | None
     artifacts: dict[str, str] = field(default_factory=dict)
     error: ErrorSummary | None = None
+    warnings: list[str] = field(default_factory=list)
     schema_version: int = SCHEMA_VERSION
 
     def to_dict(self) -> dict[str, Any]:

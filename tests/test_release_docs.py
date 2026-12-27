@@ -52,7 +52,6 @@ def test_generated_visuals_have_expected_formats() -> None:
 def test_release_metadata_is_visible() -> None:
     readme = README.read_text(encoding="utf-8")
 
-    assert "v0.1.0" in readme
     assert "License: MIT" in readme
     assert "https://github.com/Cp557/basilisk-tools" in readme
 

@@ -16,7 +16,13 @@ from typing import Any
 
 from basilisk_tools import __version__
 from basilisk_tools.artifacts import ARTIFACT_MANIFEST_ENV, ARTIFACTS_DIRECTORY_ENV
-from basilisk_tools.results import ErrorSummary, RunMetadata, RunResult, RunStatus
+from basilisk_tools.results import (
+    ErrorSummary,
+    RunMetadata,
+    RunResult,
+    RunStatus,
+    basilisk_warnings,
+)
 
 DEFAULT_RUNS_DIRECTORY = Path(".bsk/runs")
 DEFAULT_TIMEOUT_SECONDS = 300.0
@@ -203,6 +209,10 @@ def run_scenario(
         exit_code=exit_code,
         artifacts=artifacts,
         error=error,
+        warnings=basilisk_warnings(
+            stdout_path.read_text(encoding="utf-8", errors="replace"),
+            stderr_path.read_text(encoding="utf-8", errors="replace"),
+        ),
     )
     _write_json(result_path, result.to_json())
     return result

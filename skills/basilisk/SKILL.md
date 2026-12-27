@@ -17,9 +17,9 @@ Read only what the task needs:
 - [scenario-development.md](references/scenario-development.md): creating a
   scenario, instrumenting it, or running many cases
 - [orbit-propagation.md](references/orbit-propagation.md): initial conditions,
-  gravity, elements, and perturbations
+  gravity, moving planets, drag, and burns
 - [attitude-dynamics.md](references/attitude-dynamics.md): turning, reaction
-  wheels, magnetic torque bars, thrusters, joined spacecraft, and hinged bodies
+  wheels, magnetic torque bars, thrusters, propellant, joined spacecraft, and hinged bodies
 - [telemetry.md](references/telemetry.md): recording, exporting, and diagnosing
   simulation data
 - [verification.md](references/verification.md): checks, tolerances, and claims
@@ -30,7 +30,10 @@ Read only what the task needs:
 
 1. Identify the installed Basilisk version and use documentation for that
    release.
-2. Adapt the closest official example. Prefer Basilisk modules to equations
+2. Adapt the closest official example, read at the installed version's tag:
+   `https://raw.githubusercontent.com/AVSLab/basilisk/v<version>/examples/<name>.py`.
+   `src/` there explains what the documentation leaves out. The `bskExamples` command
+   gets the development branch instead. Prefer Basilisk modules to equations
    reimplemented in scenario code.
 3. Make units, frames, central bodies, time conventions, assumptions, and
    excluded effects explicit.
@@ -55,7 +58,8 @@ with source review and run evidence, and do not invent structure or checks.
 
 ## Evidence rules
 
-- A successful process exit proves execution, not physical correctness.
+- A successful process exit proves execution, not physical correctness. Read the
+  report's `warnings` too: Basilisk warns about some wrong physics and carries on.
 - Read scenario output from the returned logs and artifacts, not CLI JSON.
 - Base numerical claims on declared checks, recorded telemetry, or documented
   calculations with justified tolerances.

@@ -29,17 +29,40 @@ those conditions.
 ## Configure gravity
 
 - Create the body's gravity object with `simIncludeGravBody.gravBodyFactory()`.
-- Mark the intended origin body with `isCentralBody = True`.
+- Mark the body that the initial state is relative to with `isCentralBody = True`.
+  Without it, a second body such as the Sun pulls on the spacecraft but not on the
+  planet: over 100 km of false drift in three hours of a low orbit.
 - Add the gravity bodies to the spacecraft through the factory.
 - For spherical harmonics, use a Basilisk-supported coefficient file and the
   intended maximum degree. Record the filename and degree in outputs.
-- A planet connected through `planetBodyInMsg` turns in a straight line from its
-  last message, which stretches its frame between messages. This shifts the orbit
-  under every gravity model, point mass included: by 28 m a day at a 5 s step in
-  one low Earth orbit, and four times less for each halving. Halve the step until
-  the result settles.
 - Do not manually add a second copy of an acceleration already supplied by the
   configured gravity model.
+
+## Put the planet at the origin
+
+- SPICE messages are relative to the solar system barycenter by default. For an orbit
+  about a planet, set `spiceObject.zeroBase = "Earth"` before initialization.
+- Otherwise a model that runs before the spacecraft reads the planet's new position
+  and the spacecraft's old one. Earth moves 300 km in a 10 s step, which made the air
+  density at 400 km wrong by a factor of 50.
+- When the planet must move, call `setExtrapolateScStateToStepMidpoint(True)` on the
+  models that have it. It moves both to the same time.
+- `groundLocation` needs `planetInMsg`, or its station never turns. It takes radians,
+  and gives access only above `minimumElevation`, 10 degrees by default.
+
+## Add drag
+
+- `simSetPlanetEnvironment.exponentialAtmosphere(model, "earth")` fits air near the
+  ground. At 400 km it is over 100 million times too thin, so drag vanishes. Set
+  `baseDensity` and `scaleHeight` for the altitude flown, or use `msisAtmosphere`.
+- Air stands still in the inertial frame unless `windVelInMsg` is connected.
+  `zeroWindModel` turns it with the planet, which cuts drag by 12% in an equatorial
+  orbit at 400 km.
+
+## Burn on time
+
+- A run stops at the last step at or before its stop time. Before changing a velocity
+  or writing a command, read the real time from `simulation.TotalSim.CurrentNanos`.
 
 ## Analyze point mass and J2
 
@@ -68,4 +91,5 @@ reference and preserve its documented claim boundaries when adapting it.
 
 - [Basilisk basic orbit scenario](https://avslab.github.io/basilisk/_modules/scenarioBasicOrbit.html)
 - [Basilisk orbitalMotion utility](https://avslab.github.io/basilisk/Documentation/utilities/orbitalMotion.html)
+- [SPICE interface](https://avslab.github.io/basilisk/Documentation/simulation/environment/spiceInterface/spiceInterface.html)
 - [Basilisk gravity setup](https://avslab.github.io/basilisk/Documentation/utilities/simIncludeGravBody.html)

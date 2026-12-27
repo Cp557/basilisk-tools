@@ -35,7 +35,7 @@ app = typer.Typer(
     add_completion=False,
     help="Inspect, run, verify, and batch AVS Basilisk simulations.",
 )
-console = Console()
+console = Console(soft_wrap=True)
 
 
 @app.callback(invoke_without_command=True)
@@ -102,6 +102,11 @@ def doctor(
         raise typer.Exit(code=1)
 
 
+def _render_warnings(warnings: list[str]) -> None:
+    for warning in warnings:
+        console.print(f"Basilisk warning: {warning}", markup=False)
+
+
 def _run_exit_code(result: RunResult) -> int:
     if result.status == RunStatus.SUCCESS:
         return 0
@@ -160,6 +165,7 @@ def run_command(
         console.print(f"Artifacts: {result.artifacts['run_directory']}")
         if result.error:
             console.print(f"Error: {result.error.type}: {result.error.message}")
+        _render_warnings(result.warnings)
 
     exit_code = _run_exit_code(result)
     if exit_code:
@@ -215,7 +221,7 @@ def inspect_command(
             if not runtime["supported"]:
                 console.print(f"  Runtime inspection unavailable: {runtime['reason']}")
                 continue
-            table = Table("Order", "Process", "Task", "Period [s]", "Module")
+            table = Table("Order", "Process", "Task", "Period (s)", "Module")
             for module in runtime["modules"]:
                 table.add_row(
                     str(module["execution_index"]),
@@ -300,6 +306,7 @@ def verify_command(
                 str(check["units"] or "—"),
             )
         console.print(table)
+        _render_warnings(report.get("warnings", []))
         if report.get("artifacts", {}).get("verification"):
             console.print(f"Report: {report['artifacts']['verification']}")
 
