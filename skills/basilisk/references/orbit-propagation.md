@@ -52,12 +52,18 @@ one. Near those, compare state vectors.
   `baseDensity` and `scaleHeight` for the altitude flown, or use `msisAtmosphere`.
 - Air stands still in the inertial frame unless `windVelInMsg` is connected.
   `zeroWindModel` turns it with the planet, which cuts drag by 12% in an equatorial
-  orbit at 400 km.
-- In a near-circular orbit, leave `setExtrapolateScStateToStepMidpoint` off for the air.
-  It moves the spacecraft along a straight line, which reads the air `(v h)^2 / (8 r)`
-  too high: 0.4 km at a 20 s step. At 400 km that is 0.7% too little drag, day after
-  day. Without it the drag is only late, which evens out over each orbit. In a very
-  eccentric orbit it does help.
+  orbit at 400 km. Do not call `setPlanetOmega_N([0, 0, rate])` on it: that replaces the
+  true pole, 0.15 degrees off in 2026, with the inertial z axis. By default it takes the
+  pole and rate from `planetPosInMsg`. A message with no `J20002Pfix_dot`, such as one
+  written by hand, leaves the air still.
+- For the air, `setExtrapolateScStateToStepMidpoint` depends on the flight:
+  - Over whole near-circular orbits, leave it off. The drag is then only late, which
+    evens out over each orbit. The setting moves the spacecraft along a straight line,
+    which reads the air `(v h)^2 / (8 r)` too high: 0.4 km at a 20 s step. At 400 km that
+    is 0.7% too little drag, day after day.
+  - Over part of an orbit, such as a short attitude run, the lateness does not even out.
+    Turn it on, and keep the step at 1 s or less.
+  - In a very eccentric orbit, turn it on.
 - `msisAtmosphere` measures altitude from a sphere, so at 400 km its air is over 20% too
   thick at 45 degrees of latitude and over 40% at the poles. Call
   `setPlanetPolarRadius(6356752.3)` and connect `planetPosInMsg`.

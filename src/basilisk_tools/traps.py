@@ -20,6 +20,7 @@ GROUND_AIR_SCALE_HEIGHT_M = 10e3
 GROUND_AIR_DENSITY = 0.1  # kg/m^3
 EARTH_EQUATOR_M, EARTH_POLE_M = 6_378_136.6, 6_356_752.3
 ROUND_EARTH_ERROR_M = 2e3
+WIND_RATE_ERROR = 1e-3
 EFFECTORS = {"DynamicEffector", "StateEffector"}
 EPHEMERIDES = ("SpiceInterface", "PlanetEphemeris")
 TRANSMITTERS = ("SimpleTransmitter", "SpaceToGroundTransmitter")
@@ -399,6 +400,28 @@ def air_of_a_round_earth(structure: Structure) -> Iterator[str]:
                 )
 
 
+def wind_turned_by_hand(structure: Structure) -> Iterator[str]:
+    """Find a wind whose planet turns otherwise than its own message says."""
+    for module in structure.modules:
+        wind = module.item
+        if "WindBase" not in class_names(wind) or wind.getUseSpiceOmegaFlag():
+            continue
+        by_hand = np.ravel(wind.getPlanetOmega_N())
+        if not (np.any(by_hand) and wind.planetPosInMsg.isWritten()):
+            continue
+        planet = wind.planetPosInMsg()
+        spin = -np.transpose(planet.J20002Pfix) @ np.array(planet.J20002Pfix_dot)
+        true = np.array([spin[2, 1], spin[0, 2], spin[1, 0]])
+        if not np.any(true):
+            continue
+        error = np.linalg.norm(by_hand - true) / np.linalg.norm(true)
+        if error > WIND_RATE_ERROR:
+            yield (
+                f"{module.name} turns the air as set by hand, {100 * error:.2g}% off "
+                "the pole and rate in its planetPosInMsg. Leave out setPlanetOmega_N()."
+            )
+
+
 # Environment, sensors, power, and data
 
 
@@ -541,6 +564,7 @@ CHECKS: tuple[Callable[[Structure], Iterator[str]], ...] = (
     stale_planet,
     ground_air_in_orbit,
     air_of_a_round_earth,
+    wind_turned_by_hand,
     no_shadow,
     still_station,
     field_of_2019,

@@ -120,6 +120,7 @@ def fly_low(
     seconds=3600.0,
     step_s=10.0,
     boost=1.0,
+    drag_arm_m=0.0,
 ) -> SimpleNamespace:
     """Start 400 km up, running modules that read the craft before it.
 
@@ -147,6 +148,7 @@ def fly_low(
     if drag:
         effector = dragDynamicEffector.DragDynamicEffector()
         effector.coreParams.projectedArea, effector.coreParams.dragCoeff = 1.0, 2.0
+        effector.coreParams.comOffset = [drag_arm_m, 0.0, 0.0]
         for reader, module in zip(
             (effector.atmoDensInMsg, effector.windVelInMsg), modules, strict=False
         ):
@@ -160,6 +162,7 @@ def fly_low(
     state = craft.scStateOutMsg.read()
     return SimpleNamespace(
         position=np.array(state.r_BN_N),
+        attitude=np.array(state.sigma_BN),
         speed=np.linalg.norm(state.v_BN_N),
         acceleration=np.array(state.nonConservativeAccelpntB_B),
     )
@@ -292,7 +295,7 @@ def test_the_ready_made_atmosphere_only_fits_near_the_ground() -> None:
 @pytest.mark.parametrize(
     ("boost", "smallest", "largest"), [(1.0, 50.0, np.inf), (1.3, 0.0, 0.5)]
 )
-def test_the_midpoint_setting_helps_drag_only_in_an_eccentric_orbit(
+def test_over_whole_orbits_the_midpoint_setting_helps_drag_only_if_eccentric(
     boost, smallest, largest
 ) -> None:
     def position(step_s, midpoint):
@@ -307,6 +310,28 @@ def test_the_midpoint_setting_helps_drag_only_in_an_eccentric_orbit(
         np.linalg.norm(position(20.0, midpoint) - truth) for midpoint in (False, True)
     )
     assert smallest < midpoint_m / held_m < largest
+
+
+def test_the_midpoint_setting_helps_drag_in_a_short_attitude_run() -> None:
+    def attitude(step_s, midpoint):
+        atmosphere = air(density=4e-14)  # for a spacecraft of 1 kg
+        atmosphere.setExtrapolateScStateToStepMidpoint(midpoint)
+        # From 400 km up, the orbit climbs to 440 km.
+        return fly_low(
+            atmosphere,
+            drag=True,
+            drag_arm_m=0.1,
+            step_s=step_s,
+            boost=1.0015,
+            seconds=1200.0,
+        ).attitude
+
+    truth = attitude(0.05, True)
+    assert np.linalg.norm(truth) > 0.01
+    held, midpoint = (
+        np.linalg.norm(attitude(0.5, setting) - truth) for setting in (False, True)
+    )
+    assert midpoint < held / 5
 
 
 def turning_at_origin():
@@ -328,6 +353,17 @@ def test_air_turns_with_the_planet_only_through_a_wind_message() -> None:
     air_speed = orbitalMotion.OMEGA_EARTH * RADIUS_M
     ratio = np.linalg.norm(turning.acceleration) / np.linalg.norm(still.acceleration)
     assert ratio == pytest.approx((1 - air_speed / still.speed) ** 2, rel=1e-3)
+
+
+def test_air_stands_still_on_a_message_without_a_turning_rate() -> None:
+    wind = zeroWindModel.ZeroWindModel()
+    wind.planetPosInMsg.subscribeTo(
+        messaging.SpicePlanetStateMsg().write(
+            messaging.SpicePlanetStateMsgPayload(J20002Pfix=np.eye(3).tolist())
+        )
+    )
+    fly_low(wind, seconds=10.0)
+    assert not np.any(wind.envOutMsgs[0].read().v_air_N)
 
 
 def test_a_ground_station_turns_only_with_a_planet_message() -> None:

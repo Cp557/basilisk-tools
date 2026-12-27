@@ -31,8 +31,13 @@ from Basilisk.simulation import (
     starTracker,
     tempMeasurement,
     thrusterStateEffector,
+    zeroWindModel,
 )
-from Basilisk.utilities import simIncludeGravBody, simSetPlanetEnvironment
+from Basilisk.utilities import (
+    orbitalMotion,
+    simIncludeGravBody,
+    simSetPlanetEnvironment,
+)
 from Basilisk.utilities.supportDataTools.dataFetcher import DataFile, get_path
 from flights import INERTIA, fly, make_craft, make_simulation
 
@@ -292,6 +297,36 @@ def test_air_of_a_round_earth_is_named_off_the_equator(
         air.planetPosInMsg.subscribeTo(message_at([0.0, 0.0, 0.0]))
     air.addSpacecraftToModel(craft.scStateOutMsg)
     assert traps(air, craft) == expected
+
+
+@pytest.mark.parametrize(
+    ("rate", "expected"),
+    [
+        (None, []),
+        (orbitalMotion.OMEGA_EARTH, ["wind_turned_by_hand"]),
+        # Someone who sets no turning at all means it.
+        (0.0, []),
+    ],
+)
+def test_a_wind_turned_by_hand_misses_the_true_pole(rate, expected) -> None:
+    planets, craft = ephemeris("earth"), orbiting_craft()
+    planets.UTCCalInit = "2026 DEC 27 12:00:00 (UTC)"
+    pole_m = 6_778_136.6
+    craft.hub.r_CN_NInit = [0.0, 0.0, pole_m]
+    wind = zeroWindModel.ZeroWindModel()
+    wind.planetPosInMsg.subscribeTo(planets.planetStateOutMsgs[0])
+    wind.addSpacecraftToModel(craft.scStateOutMsg)
+    if rate is not None:
+        wind.setPlanetOmega_N([0.0, 0.0, rate])
+    simulation = make_simulation(STEP_S, planets, wind, craft)
+    assert traps_in(simulation) == expected
+    fly(simulation, STEP_S)
+    # The true pole is off the z axis, so the air above that axis moves.
+    off_deg = np.degrees(
+        np.linalg.norm(wind.envOutMsgs[0].read().v_air_N)
+        / (orbitalMotion.OMEGA_EARTH * pole_m)
+    )
+    assert off_deg == pytest.approx(0.15 if rate is None else 0.0, abs=0.01)
 
 
 # Environment, sensors, and power
