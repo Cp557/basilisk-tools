@@ -9,7 +9,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from basilisk_tools.inspection import inspect_simulation
+from basilisk_tools.capture import FirstRun, OtherProcess, run_to_first_run
+from basilisk_tools.inspection import inspect_simulation, live_objects
 from basilisk_tools.instrumentation import (
     BATCH_FACTORY_NAME,
     CONTRACT_FACTORY_NAME,
@@ -21,8 +22,68 @@ from basilisk_tools.instrumentation import (
 )
 from basilisk_tools.results import SCHEMA_VERSION
 
+STRUCTURE_LIMITATIONS = [
+    "An unlinked input may be optional; Basilisk does not say which are.",
+    "An unresolved input is linked, but Basilisk cannot name its source: a message "
+    "made by the script, or one inside another object, such as a single wheel's.",
+    "An unscheduled module is one that the script still holds and no task updates. "
+    "Another module may update it, as a MuJoCo scene or a CSSConstellation does.",
+]
+SCRIPT_LIMITATIONS = [
+    "The script ran only to its first ExecuteSimulation(), or to an earlier error. "
+    "What it changes, builds, or runs later is not shown. A Monte Carlo is shown "
+    "without its dispersions.",
+    *STRUCTURE_LIMITATIONS,
+    "Units, frames, and whether the values are right cannot be read from a script.",
+]
+CONTRACT_LIMITATIONS = [
+    "Telemetry units and frames are declared by the scenario contract.",
+    "Runtime structure is reported before simulation initialization.",
+    *STRUCTURE_LIMITATIONS,
+]
+
 
 def _inspect(path: Path) -> dict[str, Any]:
+    """Read the cases a contract declares, or an ordinary script's first run."""
+    if declares(path, CONTRACT_FACTORY_NAME):
+        return _inspect_contract(path)
+    try:
+        run_to_first_run(path)
+    except FirstRun as first_run:
+        return _script_payload(path, [first_run.simulation])
+    except OtherProcess:
+        reason = "The script starts another process, which inspection cannot follow."
+    except BaseException as error:
+        traceback.print_exception(error)
+        simulations = list(live_objects("SimBaseClass"))
+        return _script_payload(path, simulations) | error_payload(path, error)
+    else:
+        reason = "The script ended without running a simulation."
+    return unsupported_payload(path, reason)
+
+
+def _script_payload(path: Path, simulations: list[Any]) -> dict[str, Any]:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "supported": True,
+        "scenario_path": str(path),
+        "scenario": path.stem,
+        "description": None,
+        "cases": [
+            {
+                "name": f"simulation {number}",
+                "metadata": {"stop_time_s": simulation.StopTime * 1e-9},
+                "runtime": inspect_simulation(simulation),
+                "telemetry": [],
+            }
+            for number, simulation in enumerate(simulations, start=1)
+        ],
+        "limitations": SCRIPT_LIMITATIONS,
+        "error": None,
+    }
+
+
+def _inspect_contract(path: Path) -> dict[str, Any]:
     contract = load_contract(path)
     cases = []
     for case in contract.build_cases():
@@ -42,10 +103,7 @@ def _inspect(path: Path) -> dict[str, Any]:
         "scenario": contract.name,
         "description": contract.description,
         "cases": cases,
-        "limitations": [
-            "Telemetry units and frames are declared by the scenario contract.",
-            "Runtime structure is reported before simulation initialization.",
-        ],
+        "limitations": CONTRACT_LIMITATIONS,
         "error": None,
     }
 
@@ -93,10 +151,12 @@ def execute(
     path = path.resolve(strict=True)
     factory_name = BATCH_FACTORY_NAME if operation == "batch" else CONTRACT_FACTORY_NAME
     try:
-        if not declares(path, factory_name):
-            return unsupported_payload(path, factory_name)
         if operation == "inspect":
             return _inspect(path)
+        if not declares(path, factory_name):
+            return unsupported_payload(
+                path, f"Scenario does not declare {factory_name}()."
+            )
         if operation == "verify":
             if output_dir is None:
                 raise ValueError("Verification requires an output directory.")

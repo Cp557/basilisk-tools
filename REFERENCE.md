@@ -65,11 +65,21 @@ Exit codes:
 
 ### `inspect`
 
-Accepts a scenario that declares `basilisk_tools_scenario()`. A child process
-loads each configured case and reads processes, tasks, modules, execution order,
-connections, and unlinked inputs from
-`SimBaseClass.GetMessageConnectionGraph`. Telemetry units and frames come from
-the scenario contract; they are not inferred.
+Reads any script. A child process collects processes, tasks, modules, execution
+order, connections, and unlinked inputs from `SimBaseClass.GetMessageConnectionGraph`.
+`unscheduled_modules` lists the live Python modules that no task updates.
+
+- With `basilisk_tools_scenario()`: reads each configured case. Telemetry units and
+  frames come from the contract; they are not inferred.
+- Without it: `basilisk_tools.capture` runs the script as `__main__` and stops it at
+  its first `ExecuteSimulation()`. The script's work before that point is done for
+  real. The one case has `stop_time_s` in its `metadata`.
+- A Monte Carlo is replaced by one build of its simulation without dispersions,
+  because Basilisk would delete the last campaign's archive first.
+- A script that fails before its first run exits 1, with a case for each simulation it
+  had built. One that never runs a simulation, or starts another process, exits 2.
+
+`limitations` says what the report cannot tell. Human output prints it as notes.
 
 ### `verify`
 
@@ -107,8 +117,8 @@ Every serialized result contains `schema_version: 1`.
 
 ## Scenario support
 
-Any trusted Python file can run through `bsk run`. Deep inspection and semantic
-verification require an instrumented scenario.
+Any trusted Python file works with `bsk run` and `bsk inspect`. Verification, declared
+telemetry, and inspecting several cases need an instrumented scenario.
 
 An instrumented file exports `basilisk_tools_scenario()`, which returns:
 
@@ -204,14 +214,14 @@ not live streaming.
 
 ## Skill
 
-`skills/basilisk/` is the canonical skill. Its entry point routes agents to seven
+`skills/basilisk/` is the canonical skill. Its entry point routes agents to eight
 focused references. Installation links or copies this directory to:
 
 - Codex: `.agents/skills/basilisk`
 - Claude Code: `.claude/skills/basilisk`
 
-`tests/test_attitude_lessons.py` and `tests/test_orbit_lessons.py` rerun the
-skill's claims on the installed Basilisk. Update them with the references.
+`tests/test_*_lessons.py` rerun the skill's claims on the installed Basilisk. Update
+them with the references.
 
 See `docs/skill-installation.md`. Validate skill changes with the Agent Skills
 quick validator and `tests/test_skill.py`.

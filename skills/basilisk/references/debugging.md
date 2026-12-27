@@ -22,8 +22,8 @@ Change one cause at a time and rerun the narrowest failing check.
 
 ## Common traps
 
-- A module created but never added to the scheduled task.
-- A message reader never subscribed to its producer.
+- A module or recorder created but never added to a task, or a message reader never
+  subscribed to its producer. `bsk inspect` lists both.
 - A recorder added after initialization or sampled on an unsuitable schedule.
 - Wrapped angles fitted directly, creating a false discontinuity.
 - A deprecated name that still works. It appears in the report's `warnings` as `will

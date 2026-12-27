@@ -1,4 +1,4 @@
-"""Small optional contract for inspectable and verifiable scenarios."""
+"""Small optional contract for scenarios that declare cases and checks."""
 
 from __future__ import annotations
 
@@ -132,13 +132,13 @@ def load_batch(path: Path) -> dict[str, Callable[[], dict[str, Any]]]:
     return batch
 
 
-def unsupported_payload(path: Path, factory_name: str) -> dict[str, Any]:
-    """Return an honest unsupported result for a scenario without the factory."""
+def unsupported_payload(path: Path, reason: str) -> dict[str, Any]:
+    """Return an honest unsupported result."""
     return {
         "schema_version": SCHEMA_VERSION,
         "supported": False,
         "scenario_path": str(path),
-        "reason": f"Scenario does not declare {factory_name}().",
+        "reason": reason,
         "error": None,
     }
 

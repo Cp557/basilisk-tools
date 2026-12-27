@@ -158,12 +158,27 @@ def test_inspect_renders_human_structure() -> None:
     result = runner.invoke(app, ["inspect", str(FIXTURE_DIR / "instrumented.py")])
 
     assert result.exit_code == 0
+    assert "testProcess / testTask, every 1 s" in result.stdout
+    assert "0  testSpacecraft (Spacecraft)" in result.stdout
+    assert "Unlinked inputs: testSpacecraft.attRefInMsg" in result.stdout
+    assert "Note: Telemetry units and frames are declared" in result.stdout
 
 
-def test_inspect_reports_unsupported_standard_scenario() -> None:
+def test_inspect_renders_an_ordinary_script() -> None:
+    result = runner.invoke(app, ["inspect", str(FIXTURE_DIR / "ordinary.py")])
+
+    assert result.exit_code == 0
+    assert "Scenario: ordinary" in result.stdout
+    assert "First run stops at 100 s" in result.stdout
+    assert "Unscheduled modules: forgotten (ExtForceTorque), Rec:" in result.stdout
+    assert "What it changes, builds, or runs later is not shown" in result.stdout
+
+
+def test_inspect_reports_a_script_without_a_simulation() -> None:
     result = runner.invoke(app, ["inspect", str(FIXTURE_DIR / "success.py")])
 
     assert result.exit_code == 2
+    assert "ended without running a simulation" in result.stdout
 
 
 def test_inspect_renders_structured_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -192,6 +207,8 @@ def test_inspect_reports_unavailable_runtime(monkeypatch: pytest.MonkeyPatch) ->
             "cases": [
                 {
                     "name": "case",
+                    "metadata": {},
+                    "telemetry": [],
                     "runtime": {"supported": False, "reason": "unavailable"},
                 }
             ],

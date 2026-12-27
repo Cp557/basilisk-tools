@@ -25,20 +25,24 @@ SimBaseClass
 
 ## Inspect structure
 
-For an instrumented scenario:
-
 ```bash
 bsk inspect scenario.py --json
 ```
 
-The report derives processes, tasks, modules, order, connections, and unlinked
-inputs from Basilisk's `SimBaseClass.GetMessageConnectionGraph`.
-Telemetry units and frames come from the scenario contract because runtime
-objects do not establish those engineering meanings reliably.
+This runs any script up to its first `ExecuteSimulation()` and reports what it built.
+Run it before a long simulation, and after a script fails to initialize. Check:
 
-An unlinked input is a diagnostic, not automatically an error. Some module
-inputs are optional or use internal/default state. Check the module's official
-documentation before connecting it.
+- `unscheduled_modules`: created but on no task. An effector here never reads its
+  command, and a recorder stays empty. Modules that another one runs are fine here.
+- `execution_order`: each producer comes before its consumers, and effectors come
+  before the spacecraft.
+- `unlinked_inputs`: a diagnostic, not automatically an error, because many are
+  optional. An unlinked `sunEclipseInMsg`, for example, means no shadow. Check the
+  module's official documentation before connecting one.
+- `stop_time_s` and each `task_period_s`: seconds passed as nanoseconds look tiny.
+
+Read the report's `limitations`: it does not show what the script changes or runs
+later, nor any numeric input, unit, or frame.
 
 ## Sources
 

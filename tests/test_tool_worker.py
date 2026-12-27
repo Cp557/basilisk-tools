@@ -1,7 +1,9 @@
 import json
+import sys
 from pathlib import Path
 
 import pytest
+from Basilisk.utilities import SimulationBaseClass
 
 from basilisk_tools import tool_worker
 from basilisk_tools.instrumentation import load_batch
@@ -26,10 +28,25 @@ def test_tool_worker_verifies_contract(tmp_path: Path) -> None:
     assert Path(payload["artifacts"]["evidence"]).is_file()
 
 
-def test_tool_worker_reports_unsupported_standard_scenario() -> None:
-    payload = tool_worker.execute("inspect", FIXTURE_DIR / "success.py")
+def test_tool_worker_inspects_an_ordinary_script(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sys.argv", [])
+    monkeypatch.setattr("sys.path", sys.path.copy())
+    run = SimulationBaseClass.SimBaseClass.ExecuteSimulation
+
+    payload = tool_worker.execute("inspect", FIXTURE_DIR / "ordinary.py")
+
+    assert payload["cases"][0]["runtime"]["modules"][0]["tag"] == "force"
+    assert SimulationBaseClass.SimBaseClass.ExecuteSimulation is run
+
+
+@pytest.mark.parametrize("operation", ["verify", "batch"])
+def test_tool_worker_reports_unsupported_standard_scenario(operation: str) -> None:
+    payload = tool_worker.execute(operation, FIXTURE_DIR / "success.py")
 
     assert payload["supported"] is False
+    assert "does not declare" in payload["reason"]
     assert payload["error"] is None
 
 

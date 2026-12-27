@@ -6,9 +6,7 @@
    the configuration relevant to the task.
 2. Put configuration in explicit values or a small dataclass. Include units in
    names where practical and document frames separately.
-3. Keep `prepare()` or equivalent configuration separate from `run()` when the
-   scenario needs pre-execution inspection.
-4. Protect direct execution with `if __name__ == "__main__"` so importing an
+3. Protect direct execution with `if __name__ == "__main__"` so importing an
    instrumented scenario does not start the simulation.
 
 ## Minimal lifecycle
@@ -35,8 +33,8 @@ documentation. Do not treat this lifecycle sketch as an API catalog.
 
 ## Optional Basilisk Tools contract
 
-Instrument only scenarios that benefit from structured inspection and semantic
-verification. Define a top-level `basilisk_tools_scenario()` returning:
+Instrument only scenarios that need declared checks, or several cases inspected.
+Define a top-level `basilisk_tools_scenario()` returning:
 
 ```python
 InstrumentedScenario(
@@ -52,11 +50,6 @@ Each `ScenarioCase` contains a configured `SimBaseClass`, explicit
 its actual value, expected value, tolerance, and units. Use
 `registered_output_directory()` and `register_artifacts()` so normal `bsk run`
 executions preserve generated files.
-
-Inspection reports configured structure and explicitly declared metadata. It
-does not recover orbital elements or other numeric inputs unless the scenario
-exposes them through the contract; use telemetry and declared checks for that
-evidence.
 
 See `examples/orbit_propagation/scenario.py` for the maintained contract rather
 than copying a second template into the skill.
@@ -92,7 +85,21 @@ With your own `multiprocessing` code, catch Basilisk's errors inside the worker 
 return them as text. A `BasiliskError` cannot be pickled, so the parent gets a
 pickling error in its place.
 
-To vary inputs at random instead, use Basilisk's own `MonteCarlo.Controller`.
+## Vary inputs at random
+
+Use Basilisk's own `MonteCarlo.Controller`:
+
+- Call `InitializeSimulation()` in the execution function, not in the creation
+  function. Dispersions are applied between the two, so an earlier call leaves initial
+  states undispersed without a warning.
+- `executeSimulations()` returns the numbers of the failed runs and does not raise.
+  Check that the list is empty.
+- Define the creation and execution functions at the top level of the script. Others
+  cannot reach a worker process, so every run fails.
+- Sensor noise is the same in every run unless `setShouldDisperseSeeds(True)` is called.
+- In a dispersion's path, `TaskModels[i]` counts in the order added, which can differ
+  from the execution order that `bsk inspect` shows.
+- `executeSimulations()` deletes what is in the archive directory first.
 
 ## Sources
 
