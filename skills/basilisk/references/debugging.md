@@ -26,6 +26,6 @@ Change one cause at a time and rerun the narrowest failing check.
 - A message reader never subscribed to its producer.
 - A recorder added after initialization or sampled on an unsuitable schedule.
 - Wrapped angles fitted directly, creating a false discontinuity.
-- A deprecated name that still works. A successful run can hide the warning in
-  `stderr.log`: search it for `will be removed`. For example, set a tank's place
-  with `FuelTank.setR_TB_B()`; `r_TB_B` goes away after 2027-06-22.
+- A deprecated name that still works. It appears in the report's `warnings` as `will
+  be removed`. For example, set a tank's place with `FuelTank.setR_TB_B()`; `r_TB_B`
+  goes away after 2027-06-22.

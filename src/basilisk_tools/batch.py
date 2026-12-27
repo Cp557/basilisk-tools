@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -17,7 +16,7 @@ import numpy as np
 from basilisk_tools.artifacts import ARTIFACTS_DIRECTORY_ENV
 from basilisk_tools.child import call_tool_worker
 from basilisk_tools.instrumentation import error_payload
-from basilisk_tools.results import ErrorSummary
+from basilisk_tools.results import ErrorSummary, basilisk_warnings
 from basilisk_tools.runner import new_run_id
 
 DEFAULT_BATCH_DIRECTORY = Path(".bsk/batches")
@@ -69,7 +68,7 @@ def _run_case(
     return {
         "elapsed_seconds": time.monotonic() - started,
         "error": report.payload["error"],
-        "warnings": re.findall(r"BSK_WARNING\S*: (.*)", report.stdout),
+        "warnings": basilisk_warnings(report.stdout, report.stderr),
         "values": report.payload.get("values"),
     }
 

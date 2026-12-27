@@ -17,6 +17,7 @@ from Basilisk.simulation import (
     eclipse,
     extForceTorque,
     facetSRPDynamicEffector,
+    fuelTank,
     magneticFieldCenteredDipole,
     magneticFieldWMM,
     radiationPressure,
@@ -24,6 +25,7 @@ from Basilisk.simulation import (
     spacecraft,
     spinningBodyNDOFStateEffector,
     thrusterDynamicEffector,
+    thrusterStateEffector,
 )
 from Basilisk.utilities import (
     RigidBodyKinematics,
@@ -98,9 +100,16 @@ def test_read_returns_a_live_view() -> None:
     assert payload.r_BN_N[0] == pytest.approx(6.0)
 
 
-def fly_wheel(*, order="effector first", duration_s=10.0, model="BalancedWheels"):
+def fly_wheel(
+    *,
+    order="effector first",
+    duration_s=10.0,
+    model="BalancedWheels",
+    counted=False,
+):
     craft = make_craft()
     wheels = reactionWheelStateEffector.ReactionWheelStateEffector()
+    wheels.includeWheelMassProperties = counted
     wheel = reactionWheelStateEffector.RWConfigPayload()
     wheel.gsHat_B, wheel.w2Hat0_B, wheel.w3Hat0_B = [0, 0, 1], [1, 0, 0], [0, 1, 0]
     wheel.rWB_B = [0.0, 0.0, 0.0]
@@ -167,7 +176,7 @@ def test_hub_carries_a_balanced_rotor_and_speed_is_relative_to_it() -> None:
     assert ROTOR * (result.speed + result.rate) == pytest.approx(100 * ROTOR + impulse)
 
 
-def test_only_fully_coupled_wheels_add_their_mass() -> None:
+def test_only_fully_coupled_wheels_add_their_mass_unless_asked() -> None:
     masses = {
         model: fly_wheel(model=model, duration_s=0.1).mass
         for model in ("BalancedWheels", "JitterSimple", "JitterFullyCoupled")
@@ -177,6 +186,7 @@ def test_only_fully_coupled_wheels_add_their_mass() -> None:
         "JitterSimple": MASS_KG,
         "JitterFullyCoupled": MASS_KG + 2.0,
     }
+    assert fly_wheel(counted=True, duration_s=0.1).mass == MASS_KG + 2.0
 
 
 def test_wheel_axes_are_listed_one_after_another() -> None:
@@ -263,12 +273,21 @@ def fly_magnetic(step_s, duration_s, *, dipole=5.0, field=None, sigma=0.0):
     return state_of(craft), np.array(field.envOutMsgs[0].read().magField_N)
 
 
-def test_a_held_field_converges_in_proportion_to_the_step() -> None:
-    reference, _ = fly_magnetic(0.02, 300.0)
-    coarse, fine = (
-        angle_deg(fly_magnetic(step, 300.0)[0], reference) for step in (1.0, 0.5)
-    )
-    assert coarse / fine == pytest.approx(2.0, rel=0.1)
+def test_a_midpoint_field_converges_a_power_faster_than_a_held_one() -> None:
+    def attitude(step_s, midpoint):
+        field = world_field()
+        field.setExtrapolateScStateToStepMidpoint(midpoint)
+        return fly_magnetic(step_s, 300.0, field=field)[0]
+
+    reference = attitude(0.02, midpoint=True)
+
+    def errors(midpoint):
+        return [angle_deg(attitude(step, midpoint), reference) for step in (1.0, 0.5)]
+
+    held, at_midpoint = errors(False), errors(True)
+    assert held[0] / held[1] == pytest.approx(2.0, rel=0.1)
+    assert at_midpoint[0] / at_midpoint[1] == pytest.approx(4.0, rel=0.1)
+    assert at_midpoint[0] < held[0] / 20
 
 
 def test_world_magnetic_model_defaults_to_2019() -> None:
@@ -329,39 +348,72 @@ def make_thruster(carrier, position=(0, 0, 0), direction=(1, 0, 0), *, segment=(
     return thrusters, command
 
 
-def pulse(simulation, command, on_s, step_s, *, each_step, stamped=True):
-    """Command a pulse at the start, whole or one step at a time."""
-    whole = round(on_s / step_s)
-    on_times = [step_s] * whole + [0.0] if each_step else [on_s]
+def fire(simulation, command, *on_times, stamped=True):
+    """Command one on-time per 0.1 s step."""
     for index, on_time in enumerate(on_times):
-        now = index * macros.sec2nano(step_s)
-        simulation.ConfigureStopTime(now)
-        simulation.ExecuteSimulation()
-        payload = messaging.THRArrayOnTimeCmdMsgPayload(OnTimeRequest=[on_time])
-        command.write(payload, now if stamped else 0)
+        fly(simulation, 0.1 * index)
+        now = simulation.TotalSim.CurrentNanos if stamped else 0
+        command.write(
+            messaging.THRArrayOnTimeCmdMsgPayload(OnTimeRequest=[on_time]), now
+        )
 
 
-def impulse(on_s, **how):
+def impulse(*on_times, **how):
     craft = make_craft()
     thrusters, command = make_thruster(craft)
     simulation = make_simulation(0.1, thrusters, craft)
-    pulse(simulation, command, on_s, 0.1, **how)
+    fire(simulation, command, *on_times, **how)
     fly(simulation, 2.0)
     return state_of(craft).v_BN_N[0] * MASS_KG
 
 
-def test_a_pulse_can_leak_a_sixth_of_a_step() -> None:
-    assert impulse(1.0, each_step=False) == pytest.approx(1.0 + 0.1 / 6)
-    assert impulse(1.0, each_step=True) == pytest.approx(1.0)
-
-
-def test_a_pulse_ending_inside_a_step_is_rounded() -> None:
-    assert impulse(0.13, each_step=False) == pytest.approx(0.1 + 0.1 / 6)
+def test_only_a_pulse_ending_inside_a_step_is_rounded() -> None:
+    assert impulse(1.0) == pytest.approx(1.0)
+    assert impulse(0.13) == pytest.approx(0.1 + 0.1 / 6)
 
 
 def test_thruster_commands_with_a_repeated_time_are_ignored() -> None:
-    ignored = impulse(1.0, each_step=True, stamped=False)
-    assert ignored == pytest.approx(0.1 + 0.1 / 6)
+    assert impulse(0.1, 0.1, 0.1) == pytest.approx(0.3)
+    assert impulse(0.1, 0.1, 0.1, stamped=False) == pytest.approx(0.1)
+
+
+@pytest.mark.parametrize(("cutoff_rad_s", "expected"), [(None, 0.0), (100.0, 0.13)])
+def test_state_effector_thrusters_need_a_cutoff_frequency(
+    cutoff_rad_s, expected
+) -> None:
+    craft = make_craft()
+    config = thrusterStateEffector.THRSimConfig()
+    config.thrLoc_B, config.thrDir_B = [[0.0]] * 3, [[1.0], [0.0], [0.0]]
+    config.MaxThrust, config.steadyIsp = 1.0, 200.0
+    if cutoff_rad_s:
+        config.cutoffFrequency = cutoff_rad_s
+    thrusters = thrusterStateEffector.ThrusterStateEffector()
+    thrusters.addThruster(config)
+    craft.addStateEffector(thrusters)
+    command = messaging.THRArrayOnTimeCmdMsg()
+    thrusters.cmdsInMsg.subscribeTo(command)
+    simulation = make_simulation(0.1, thrusters, craft)
+    fire(simulation, command, 0.13)
+    fly(simulation, 2.0)
+    assert state_of(craft).v_BN_N[0] * MASS_KG == pytest.approx(expected)
+
+
+def test_an_empty_tank_does_not_stop_its_thruster() -> None:
+    craft = make_craft()
+    thrusters, command = make_thruster(craft)
+    tank = fuelTank.FuelTank()
+    model = fuelTank.FuelTankModelConstantVolume()
+    model.propMassInit, model.radiusTankInit = 1e-3, 0.1
+    model.r_TcT_TInit = [[0.0]] * 3
+    tank.setTankModel(model)
+    tank.addThrusterSet(thrusters)
+    craft.addStateEffector(tank)
+    simulation = make_simulation(0.1, thrusters, tank, craft)
+    fire(simulation, command, 10.0)
+    fly(simulation, 10.0)
+    assert tank.fuelTankOutMsg.read().fuelMass == 0.0
+    # A gram of propellant gives 2 N s, but the thruster still gives 1 N for 10 s.
+    assert state_of(craft).v_BN_N[0] * MASS_KG == pytest.approx(10.0, rel=1e-3)
 
 
 # Joined spacecraft
@@ -383,7 +435,6 @@ def fly_joined(
     twist_nm=0.0,
     spin=(0.0, 0.0, 0.0),
     status=1,
-    pulse_each_step=None,
     slide_damping=200.0,
 ):
     """Fly two spacecraft joined at one point; return both states."""
@@ -416,11 +467,7 @@ def fly_joined(
         twists.append(twist)
     if sync:
         first.syncDynamicsIntegration(second)
-    thrusters, command = make_thruster(first, (0.0, 0.3, 0.0))
-    simulation = make_simulation(step_s, thrusters, *twists, first, second, joint)
-    if pulse_each_step is not None:
-        pulse(simulation, command, 1.0, step_s, each_step=pulse_each_step)
-    fly(simulation, duration_s)
+    fly(make_simulation(step_s, *twists, first, second, joint), duration_s)
     return state_of(first), state_of(second)
 
 
@@ -434,21 +481,10 @@ def test_joined_spacecraft_need_synced_integration() -> None:
     assert momentum(sync=False) > 1e-3
 
 
-@pytest.mark.parametrize("status", [1, 0])
-def test_joint_twists_four_times_its_gain_and_ignores_status(status) -> None:
-    states = fly_joined(0.02, 60.0, twist_nm=0.01, status=status)
-    assert np.radians(angle_deg(*states)) == pytest.approx(4 * 0.01 / 8.0, rel=1e-3)
-
-
-def test_joint_error_comes_from_the_pulse_not_the_joint() -> None:
-    reference = fly_joined(0.0025, 2.0, pulse_each_step=True)[1].r_BN_N
-
-    def error(step_s, each_step):
-        _, second = fly_joined(step_s, 2.0, pulse_each_step=each_step)
-        return np.linalg.norm(second.r_BN_N - reference)
-
-    assert error(0.02, False) / error(0.01, False) == pytest.approx(2.0, rel=0.1)
-    assert error(0.02, True) < 1e-4 * error(0.02, False)
+def test_joint_twists_four_times_its_gain_until_switched_off() -> None:
+    held = fly_joined(0.02, 60.0, twist_nm=0.01)
+    assert np.radians(angle_deg(*held)) == pytest.approx(4 * 0.01 / 8.0, rel=1e-3)
+    assert angle_deg(*fly_joined(0.02, 60.0, twist_nm=0.01, status=0)) > 90.0
 
 
 def test_joint_damping_c_d_adds_angular_momentum_at_any_step() -> None:
@@ -691,10 +727,8 @@ def test_recorded_mrps_jump_past_half_a_turn() -> None:
 # Sunlight
 
 
-@pytest.mark.parametrize(
-    ("model", "flux_w_m2"), [("facets", 1368.0), ("cannonball", 1361.0)]
-)
-def test_sunlight_models_use_different_solar_flux(model, flux_w_m2) -> None:
+@pytest.mark.parametrize("model", ["facets", "cannonball"])
+def test_sunlight_models_share_a_solar_flux(model) -> None:
     sun = messaging.SpicePlanetStateMsg().write(
         messaging.SpicePlanetStateMsgPayload(PositionVector=[AU_M, 0.0, 0.0])
     )
@@ -714,7 +748,7 @@ def test_sunlight_models_use_different_solar_flux(model, flux_w_m2) -> None:
     craft.addDynamicEffector(light)
     fly(make_simulation(1.0, light, craft), 1.0)
     force = -state_of(craft).v_BN_N[0] * MASS_KG
-    assert force * LIGHT_M_S == pytest.approx(flux_w_m2, rel=1e-6)
+    assert force * LIGHT_M_S == pytest.approx(1361.0, rel=1e-6)
 
 
 def shadowed_speed(step_s):

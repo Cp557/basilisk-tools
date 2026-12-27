@@ -7,7 +7,7 @@ v1 structured contracts.
 
 ```json
 {
-  "basilisk": {"ok": true, "requirement": "==2.12.2", "version": "2.12.2"},
+  "basilisk": {"ok": true, "requirement": "==2.13.0", "version": "2.13.0"},
   "basilisk_tools": {"version": "0.1.0"},
   "errors": [],
   "ok": true,
@@ -52,7 +52,8 @@ v1 structured contracts.
   "exit_code": 0,
   "run_id": "<run-id>",
   "schema_version": 1,
-  "status": "success"
+  "status": "success",
+  "warnings": []
 }
 ```
 

@@ -17,7 +17,7 @@ short. Public usage belongs in `README.md` and `docs/`.
 - Distribution: `basilisk-tools`
 - Import package: `basilisk_tools`
 - CLI: `bsk`
-- Upstream Basilisk distribution: `bsk==2.12.2`
+- Upstream Basilisk distribution: `bsk==2.13.0`
 - Python target: 3.11 or newer
 - JSON schema: `schema_version: 1`
 
@@ -53,6 +53,9 @@ The parent captures logs, reads a private worker outcome, registers scenario
 artifacts, and writes the public result. It stops the child process group on a
 timeout or interruption.
 
+`warnings` lists each distinct warning that Basilisk printed, deprecations
+included. `verify` and `batch` report it too.
+
 Exit codes:
 
 - 0: success
@@ -78,8 +81,8 @@ loads a saved `verification.json`. It also accepts a run directory or
 
 Runs the cases that a scenario's top-level `basilisk_tools_batch()` names, each in
 its own child process, `--jobs` at a time. `--timeout` applies to each case. The
-report holds each case's values, time, error, and Basilisk warnings. `values.json` in the batch
-directory holds only the values, to keep for a later `--against`.
+report holds each case's values, time, error, and `warnings`. `values.json` in the
+batch directory holds only the values, to keep for a later `--against`.
 
 `changes` lists each value that differs from the saved file, and is null without
 `--against`. An array counts as one value, compared on its largest entry. A case
@@ -96,7 +99,8 @@ These three load scenarios only in `basilisk_tools.tool_worker`, launched throug
 
 - `RunStatus`: `success`, `failure`, `timeout`, or `interrupted`
 - `RunMetadata`: scenario hash, start time, and runtime versions
-- `RunResult`: status, elapsed time, exit code, artifacts, and optional error
+- `RunResult`: status, elapsed time, exit code, artifacts, warnings, and optional
+  error
 - `ErrorSummary`: error type and message
 
 Every serialized result contains `schema_version: 1`.

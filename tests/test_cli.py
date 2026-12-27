@@ -40,7 +40,7 @@ def test_doctor_reports_working_environment_as_json() -> None:
     report = json.loads(result.stdout)
     assert report["schema_version"] == 1
     assert report["ok"] is True
-    assert report["basilisk"]["version"] == "2.12.2"
+    assert report["basilisk"]["version"] == "2.13.0"
     assert report["python"]["executable"]
     assert report["required_dependencies"]
     assert report["optional_dependencies"]
@@ -302,3 +302,18 @@ def test_verify_failed_check_exits_three(monkeypatch: pytest.MonkeyPatch) -> Non
     result = runner.invoke(app, ["verify", str(FIXTURE_DIR / "success.py")])
 
     assert result.exit_code == 3
+
+
+def test_run_shows_what_basilisk_warned_about(tmp_path: Path) -> None:
+    scenario = tmp_path / "warns.py"
+    scenario.write_text(
+        "from Basilisk.architecture import bskLogging\n"
+        "logger = bskLogging.BSKLogger()\n"
+        "logger.bskLog(bskLogging.BSK_WARNING, 'tank [1] empty')\n"
+    )
+    options = ["run", str(scenario), "--runs-dir", str(tmp_path / "runs")]
+
+    payload = json.loads(runner.invoke(app, [*options, "--json"]).stdout)
+    assert payload["status"] == "success"
+    assert payload["warnings"] == ["tank [1] empty"]
+    assert "Basilisk warning: tank [1] empty" in runner.invoke(app, options).stdout

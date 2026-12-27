@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from basilisk_tools.child import call_tool_worker
+from basilisk_tools.results import basilisk_warnings
 from basilisk_tools.runner import new_run_id
 
 DEFAULT_VERIFICATION_DIRECTORY = Path(".bsk/verifications")
@@ -76,6 +77,7 @@ def _verify_scenario(
     stderr_path.write_text(child.stderr, encoding="utf-8")
 
     report = child.payload
+    report["warnings"] = basilisk_warnings(child.stdout, child.stderr)
     artifacts = dict(report.get("artifacts", {}))
     artifacts.update(
         {

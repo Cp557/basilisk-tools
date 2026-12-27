@@ -12,7 +12,7 @@ from basilisk_tools.results import SCHEMA_VERSION
 
 BASILISK_DISTRIBUTION = "bsk"
 BASILISK_MODULE = "Basilisk"
-BASILISK_REQUIRED_VERSION = "2.12.2"
+BASILISK_REQUIRED_VERSION = "2.13.0"
 
 REQUIRED_DEPENDENCIES = ("matplotlib", "numpy", "rich", "typer")
 OPTIONAL_DEPENDENCIES = ("pytest", "ruff")

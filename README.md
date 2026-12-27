@@ -95,7 +95,8 @@ Claude Code, and other Agent Skills-compatible tools. See the
 
 ## Project status
 
-The current release is `v0.1.0`.
+There are no releases: use `main`, which passes the full checks on the Basilisk
+version it pins.
 
 ## Documentation
 
@@ -111,6 +112,6 @@ changing the code.
 ## Scope and limitations
 
 Scenarios are trusted local code. Deep inspection and semantic verification
-require the optional scenario contract. V1 targets Basilisk 2.12.2 and does not
+require the optional scenario contract. V1 targets Basilisk 2.13.0 and does not
 infer units, frames, telemetry, or physical correctness. Vizard is installed
 separately.
