@@ -1,6 +1,8 @@
 """Run the skill's claims about orbits, deprecated names and errors on Basilisk."""
 
 import pickle
+import subprocess
+import sys
 import warnings
 from functools import cache
 from types import SimpleNamespace
@@ -262,3 +264,26 @@ def test_a_basilisk_error_cannot_leave_a_worker_process() -> None:
         bskLogging.BSKLogger().bskError("intentional")
     with pytest.raises(pickle.PicklingError):
         pickle.dumps(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("bodies", "survives"),
+    [
+        ("craft.gravField.gravBodies", False),
+        ("list(craft.gravField.gravBodies)", True),
+    ],
+)
+def test_a_loop_straight_over_a_vector_can_abort_python(bodies, survives) -> None:
+    # Whether it does depends on the order of the imports.
+    script = f"""
+from Basilisk.simulation import spacecraft
+from Basilisk.utilities import SimulationBaseClass
+craft = spacecraft.Spacecraft()
+for body in {bodies}:
+    pass
+"""
+    finished = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=False
+    )
+    assert (finished.returncode == 0) is survives, finished.stderr
+    assert ("the GIL is released" in finished.stderr) is not survives

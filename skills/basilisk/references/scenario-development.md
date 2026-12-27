@@ -1,14 +1,5 @@
 # Scenario Development
 
-## Develop from a known-good pattern
-
-1. Keep the official example's process/task/module/message pattern and change only
-   the configuration relevant to the task.
-2. Put configuration in explicit values or a small dataclass. Include units in
-   names where practical and document frames separately.
-3. Protect direct execution with `if __name__ == "__main__"` so importing an
-   instrumented scenario does not start the simulation.
-
 ## Minimal lifecycle
 
 ```python
@@ -28,8 +19,19 @@ simulation.ConfigureStopTime(macros.sec2nano(duration_s))
 simulation.ExecuteSimulation()
 ```
 
-Use the real class, field, and message names from the installed release's
-documentation. Do not treat this lifecycle sketch as an API catalog.
+Protect direct execution with `if __name__ == "__main__"`, so that importing the file
+does not start the simulation.
+
+## When a script fails
+
+- Follow the paths that `bsk` returns to the logs, and rerun `bsk inspect`: it shows
+  what the script had built before the error.
+- A deprecated name still works. It appears in the report's `warnings` as `will be
+  removed`. For example, set a tank's place with `FuelTank.setR_TB_B()`; `r_TB_B`
+  goes away after 2027-06-22.
+- Python aborts with `PyThreadState_Get: the function must be called with the GIL held`
+  when a loop goes straight over a Basilisk vector, in some import orders. Loop over
+  `list(craft.gravField.gravBodies)`, not over `craft.gravField.gravBodies`.
 
 ## Optional Basilisk Tools contract
 

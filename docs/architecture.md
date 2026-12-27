@@ -54,7 +54,7 @@ flowchart TB
 A standard trusted Python scenario runs through `bsk run`. The tool records its
 hash, versions, timing, exit status, logs, and registered artifacts, but does not
 claim to understand its physics. `bsk inspect` runs the script up to its first
-simulation run and reports the structure it built.
+simulation run, and reports the structure it built and any known trap in it.
 
 An instrumented scenario additionally defines `basilisk_tools_scenario()`. The
 factory returns configured, unexecuted cases, their telemetry's units and frames, and
@@ -93,7 +93,7 @@ secrets.
 
 - Scenarios are trusted local code and can do anything the current user can do.
 - Units and frames are declared, never inferred from variable names.
-- `inspect` reports Basilisk runtime structure and declared metadata, and lists what it
+- `inspect` reports runtime structure, declared metadata, and known traps, and lists what it
   cannot tell.
 - `run` success is process evidence only.
 - Numerical claims require recorded telemetry and checks with stated tolerances.

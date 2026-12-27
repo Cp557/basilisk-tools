@@ -7,8 +7,8 @@ spacecraft, and hinged bodies. Checked on Basilisk 2.13.0; most fail silently.
 
 - Add every effector twice: to the spacecraft (`addStateEffector` or
   `addDynamicEffector`) and to a task. Off the task, it never reads its command.
-- Give effectors a higher priority than the spacecraft. Behind it, each command
-  acts one step late.
+- Between two updates of the spacecraft, run the module that sends a command, then the
+  effector. In the order sender, spacecraft, effector, each command acts one step late.
 - Keep a Python reference to every effector until the run ends. The spacecraft
   does not own it: a dropped effector crashes the run or loses its force.
 - To command from a Python loop, run to `now`, then write the command for `now`.

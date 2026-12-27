@@ -69,13 +69,25 @@ Reads any script. A child process collects processes, tasks, modules, execution
 order, connections, and unlinked inputs from `SimBaseClass.GetMessageConnectionGraph`.
 `unscheduled_modules` lists the live Python modules that no task updates.
 
+`traps` lists the known mistakes in that structure, as a check's name and a message
+with the fix. They do not change the exit code.
+
+- A check in `basilisk_tools.traps` reads a `Structure` and yields messages. It must be
+  true wherever it speaks, so it stays silent when unsure: a false alarm is worse than
+  a missed trap. Add it to `CHECKS`.
+- Prove it in `tests/test_traps.py`: fly the mistake, show the harm, and show that the
+  fixed version is not named. Then run `bsk inspect` over Basilisk's own examples and
+  check by hand each trap that it names.
+
+What `inspect` reads:
+
 - With `basilisk_tools_scenario()`: reads each configured case. Telemetry units and
   frames come from the contract; they are not inferred.
 - Without it: `basilisk_tools.capture` runs the script as `__main__` and stops it at
   its first `ExecuteSimulation()`. The script's work before that point is done for
   real. The one case has `stop_time_s` in its `metadata`.
-- A Monte Carlo is replaced by one build of its simulation without dispersions,
-  because Basilisk would delete the last campaign's archive first.
+- A Monte Carlo is replaced by one build of its simulation, with its seeds but not its
+  other dispersions, because Basilisk would delete the last campaign's archive first.
 - A script that fails before its first run exits 1, with a case for each simulation it
   had built. One that never runs a simulation, or starts another process, exits 2.
 
@@ -214,7 +226,7 @@ not live streaming.
 
 ## Skill
 
-`skills/basilisk/` is the canonical skill. Its entry point routes agents to eight
+`skills/basilisk/` is the canonical skill. Its entry point routes agents to seven
 focused references. Installation links or copies this directory to:
 
 - Codex: `.agents/skills/basilisk`

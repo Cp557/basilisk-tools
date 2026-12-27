@@ -17,12 +17,15 @@ from Basilisk.simulation import (
     imuSensor,
     magneticFieldWMM,
     magnetometer,
+    partitionedStorageUnit,
     planetNav,
     simpleBattery,
+    simpleInstrument,
     simpleNav,
     simplePowerSink,
     simpleSolarPanel,
     simpleVoltEstimator,
+    spaceToGroundTransmitter,
     spiceInterface,
     starTracker,
     tempMeasurement,
@@ -33,7 +36,7 @@ from Basilisk.utilities.supportDataTools.dataFetcher import DataFile, get_path
 from flights import INERTIA, fly, make_craft, make_simulation
 
 from basilisk_tools.inspection import inspect_scenario, inspect_simulation
-from basilisk_tools.traps import NOISE_SIZES, Campaign
+from basilisk_tools.traps import NOISE_SIZES, SAME_DRAWS, Campaign
 
 STEP_S = 0.1
 
@@ -380,24 +383,43 @@ def make_sensor(kind: str, craft: Any, noise: float, seed: int | None) -> tuple:
     return sensor, *output
 
 
-@pytest.mark.parametrize("kind", NOISE_SIZES)
-def test_sensors_of_one_kind_share_noise_until_given_seeds(kind) -> None:
-    def fly_pair(noise, seed):
-        craft = make_craft()
-        first, second = (
-            make_sensor(kind, craft, noise, chosen) for chosen in (None, seed)
-        )
-        recorders = [output.recorder() for _, output, _ in (first, second)]
-        simulation = make_simulation(STEP_S, craft, first[0], second[0], *recorders)
-        named = traps_in(simulation)
-        fly(simulation, 10.0)
-        one, other = (np.array(getattr(item, first[2])) for item in recorders)
-        assert bool(np.std(one[2:], axis=0).max() > 0) is (noise > 0)
-        return named, np.array_equal(one, other)
+def fly_pair(kinds, noise, seed) -> tuple[list[str], float]:
+    """Return the traps in two sensors, and how far their noise is the same."""
+    craft = make_craft()
+    pair = [
+        make_sensor(kind, craft, noise, chosen)
+        for kind, chosen in zip(kinds, (None, seed), strict=True)
+    ]
+    recorders = [output.recorder() for _, output, _ in pair]
+    simulation = make_simulation(STEP_S, craft, *(item[0] for item in pair), *recorders)
+    named = traps_in(simulation)
+    fly(simulation, 20.0)
+    noises = [
+        # The last entry is a vector's third part, or a sensor's only one.
+        np.array(getattr(recorder, field)).reshape(len(recorder.times()), -1)[2:, -1]
+        for recorder, (*_, field) in zip(recorders, pair, strict=True)
+    ]
+    assert all(bool(item.std() > 1e-9) is (noise > 0) for item in noises)
+    return named, np.corrcoef(*noises)[0, 1] if noise else 0.0
 
-    assert fly_pair(1e-3, None) == (["shared_noise"], True)
-    assert fly_pair(1e-3, 7) == ([], False)
-    assert fly_pair(0.0, None) == ([], True)
+
+@pytest.mark.parametrize(
+    "kinds", [*((kind, kind) for kind in NOISE_SIZES), *SAME_DRAWS.items()]
+)
+def test_sensors_share_noise_until_given_seeds(kinds) -> None:
+    named, likeness = fly_pair(kinds, 1e-3, None)
+    assert named == ["shared_noise"]
+    assert likeness == pytest.approx(1.0)
+    named, likeness = fly_pair(kinds, 1e-3, 7)
+    assert named == []
+    assert likeness < 0.9
+    assert fly_pair(kinds, 0.0, None)[0] == []
+
+
+def test_other_kinds_of_sensor_draw_their_own_noise() -> None:
+    named, likeness = fly_pair(("StarTracker", "ImuSensor"), 1e-3, None)
+    assert named == []
+    assert abs(likeness) < 0.3
 
 
 def test_a_constellation_is_searched_for_shared_noise() -> None:
@@ -429,6 +451,29 @@ def test_loads_are_negative_and_batteries_are_charged(
     battery.storageCapacity, battery.storedCharge_Init = 1000.0, charge_j
     battery.addPowerNodeToModel(sink.nodePowerOutMsg)
     assert traps(sink, battery) == expected
+
+
+@pytest.mark.parametrize(
+    ("rate", "packet", "name", "expected"),
+    [
+        (-100.0, -10.0, "photos", []),
+        (100.0, -10.0, "photos", ["lost_data"]),
+        (-100.0, 10.0, "photos", ["lost_data"]),
+        (-100.0, -10.0, "", ["lost_data"]),
+    ],
+)
+def test_data_needs_a_name_and_a_transmitter_negative_sizes(
+    rate, packet, name, expected
+) -> None:
+    camera = simpleInstrument.SimpleInstrument()
+    camera.nodeBaudRate, camera.nodeDataName = 10.0, name
+    transmitter = spaceToGroundTransmitter.SpaceToGroundTransmitter()
+    transmitter.nodeBaudRate, transmitter.packetSize = rate, packet
+    storage = partitionedStorageUnit.PartitionedStorageUnit()
+    storage.storageCapacity = 1000
+    storage.addDataNodeToModel(camera.nodeDataOutMsg)
+    storage.addDataNodeToModel(transmitter.nodeDataOutMsg)
+    assert traps(camera, transmitter, storage) == expected
 
 
 # Monte Carlo

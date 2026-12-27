@@ -1,7 +1,7 @@
 """Point out known Basilisk traps in the structure a script has built.
 
-Each check stays silent when it is unsure, and `tests/test_*_lessons.py` prove on
-Basilisk what each message claims.
+Each check stays silent when it is unsure, and `tests/test_traps.py` proves on
+Basilisk what it claims.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ GROUND_AIR_SCALE_HEIGHT_M = 10e3
 GROUND_AIR_DENSITY = 0.1  # kg/m^3
 EFFECTORS = {"DynamicEffector", "StateEffector"}
 EPHEMERIDES = ("SpiceInterface", "PlanetEphemeris")
+TRANSMITTERS = ("SimpleTransmitter", "SpaceToGroundTransmitter")
 SUN_CENTERED = {"ssb", "sun", ""}
 NOISE_SIZES = {
     "CoarseSunSensor": ("senNoiseStd",),
@@ -31,6 +32,8 @@ NOISE_SIZES = {
     "StarTracker": ("PMatrix",),
     "TempMeasurement": ("senNoiseStd",),
 }
+SAME_DRAWS = {"Magnetometer": "StarTracker", "TempMeasurement": "CoarseSunSensor"}
+"""Kinds that turn one seed into the same numbers as another kind."""
 
 
 def class_names(item: Any) -> set[str]:
@@ -106,13 +109,9 @@ def find_traps(structure: Structure) -> list[dict[str, str]]:
     ]
 
 
-def _items(vector: Any) -> list[Any]:
-    """List a C++ vector by index, since iterating over one can kill Python."""
-    return [vector[index] for index in range(len(vector))]
-
-
 def _bodies(craft: Module) -> list[Any]:
-    return _items(craft.item.gravField.gravBodies)
+    # A loop straight over a Basilisk vector can abort Python; list() cannot.
+    return list(craft.item.gravField.gravBodies)
 
 
 def _central_body(craft: Module) -> Any | None:
@@ -259,9 +258,7 @@ def joint_without_sync(structure: Structure) -> Iterator[str]:
 
 def thruster_without_cutoff(structure: Structure) -> Iterator[str]:
     for thrusters in structure.of_kind("ThrusterStateEffector"):
-        if any(
-            item.cutoffFrequency == 0 for item in _items(thrusters.item.thrusterData)
-        ):
+        if any(item.cutoffFrequency == 0 for item in list(thrusters.item.thrusterData)):
             yield (
                 f"{thrusters.name} has a thruster whose cutoffFrequency (rad/s) is 0, "
                 "so it gives no thrust."
@@ -364,7 +361,7 @@ def ground_air_in_orbit(structure: Structure) -> Iterator[str]:
                 )
 
 
-# Environment, sensors, and power
+# Environment, sensors, power, and data
 
 
 def no_shadow(structure: Structure) -> Iterator[str]:
@@ -413,20 +410,22 @@ def _is_noisy(sensor: Any) -> bool:
 def _noisy_sensors(structure: Structure) -> list[Any]:
     sensors = [module.item for module in structure.modules]
     for constellation in structure.of_kind("CSSConstellation"):
-        sensors.extend(_items(constellation.item.sensorList))
+        sensors.extend(constellation.item.sensorList)
     return list(filter(_is_noisy, sensors))
 
 
 def shared_noise(structure: Structure) -> Iterator[str]:
-    names = defaultdict(list)
+    groups = defaultdict(list)
     for sensor in _noisy_sensors(structure):
         kind = type(sensor).__name__
-        names[kind, sensor.RNGSeed].append(sensor.ModelTag or "untagged")
-    for (kind, _), group in names.items():
-        if len(group) > 1:
+        groups[SAME_DRAWS.get(kind, kind), sensor.RNGSeed].append(sensor)
+    for sensors in groups.values():
+        if len(sensors) > 1:
+            names = ", ".join(sensor.ModelTag or "untagged" for sensor in sensors)
+            kinds = ", ".join(sorted({type(sensor).__name__ for sensor in sensors}))
             yield (
-                f"{', '.join(group)} ({kind}) draw the same random numbers. Give each "
-                "its own RNGSeed."
+                f"{names} ({kinds}) draw the same random numbers. Give each its own "
+                "RNGSeed."
             )
 
 
@@ -450,6 +449,27 @@ def odd_power(structure: Structure) -> Iterator[str]:
     for battery in structure.of_kind("SimpleBattery"):
         if battery.item.storedCharge_Init == 0:
             yield f"{battery.name} starts empty: storedCharge_Init (J) is not set."
+
+
+def lost_data(structure: Structure) -> Iterator[str]:
+    for transmitter in structure.of_kind(*TRANSMITTERS):
+        if transmitter.item.nodeBaudRate > 0:
+            yield (
+                f"{transmitter.name} fills the storage: a transmitter needs a negative "
+                "nodeBaudRate."
+            )
+        elif transmitter.item.packetSize > 0:
+            yield (
+                f"{transmitter.name} goes on sending once the storage is empty: "
+                "packetSize must be negative."
+            )
+    for storage in structure.of_kind("PartitionedStorageUnit"):
+        for source in structure.producers(storage):
+            if source.kind == "SimpleInstrument" and not source.item.nodeDataName:
+                yield (
+                    f"{storage.name} drops the data of {source.name}, which has no "
+                    "nodeDataName."
+                )
 
 
 # Monte Carlo
@@ -488,5 +508,6 @@ CHECKS: tuple[Callable[[Structure], Iterator[str]], ...] = (
     shared_noise,
     growing_noise,
     odd_power,
+    lost_data,
     wasted_campaign,
 )

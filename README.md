@@ -53,7 +53,7 @@ The first J2 command downloads a versioned gravity file. Outputs go to `.bsk/`.
 | --- | --- |
 | `bsk doctor` | Check Python, Basilisk, and dependencies |
 | `bsk run <scenario.py>` | Execute trusted Python in a child process and preserve logs and artifacts |
-| `bsk inspect <scenario.py>` | Show the structure a script builds, without running its simulation |
+| `bsk inspect <scenario.py>` | Show the structure a script builds and point out known traps in it, without running its simulation |
 | `bsk verify <scenario-or-run>` | Execute or load deterministic numerical checks |
 | `bsk batch <scenario.py>` | Run a scenario's cases in parallel and report what changed since a saved batch |
 
@@ -112,7 +112,8 @@ changing the code.
 ## Scope and limitations
 
 Scenarios are trusted local code. `bsk inspect` runs a script up to its first
-simulation run; its notes say what it cannot tell. Verification requires the optional
+simulation run; its notes say what it cannot tell, and it names only traps
+it is sure of. Verification requires the optional
 scenario contract. V1 targets Basilisk 2.13.0 and does not
 infer units, frames, telemetry, or physical correctness. Vizard is installed
 separately.

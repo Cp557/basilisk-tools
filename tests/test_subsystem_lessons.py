@@ -2,21 +2,30 @@
 
 import numpy as np
 import pytest
-from Basilisk.architecture import bskLogging, messaging
-from Basilisk.fswAlgorithms import meanOEFeedback, thrMomentumManagement
+from Basilisk.architecture import bskLogging, messaging, sysModel
+from Basilisk.fswAlgorithms import inertialUKF, meanOEFeedback, thrMomentumManagement
 from Basilisk.simulation import (
     ReactionWheelPower,
     coarseSunSensor,
     eclipse,
     imuSensor,
     mujoco,
+    partitionedStorageUnit,
+    sensorThermal,
     simpleBattery,
+    simpleInstrument,
     simpleNav,
     simplePowerSink,
     simpleSolarPanel,
+    spaceToGroundTransmitter,
     starTracker,
 )
-from Basilisk.utilities import SimulationBaseClass, macros, orbitalMotion
+from Basilisk.utilities import (
+    RigidBodyKinematics,
+    SimulationBaseClass,
+    macros,
+    orbitalMotion,
+)
 from Basilisk.utilities.MonteCarlo.Controller import Controller
 from Basilisk.utilities.MonteCarlo.Dispersions import NormalVectorCartDispersion
 from flights import fly, make_craft, make_simulation
@@ -148,6 +157,195 @@ def test_braking_a_wheel_costs_power_by_default(efficiency, expected) -> None:
         power.mechToElecEfficiency = efficiency
     fly(make_simulation(1.0, power), 1.0)
     assert power.nodePowerOutMsg.read().netPower == pytest.approx(expected)
+
+
+# Heat
+
+
+def plate_temperatures(sun_au=1.0, step_s=10.0, **settings):
+    """Return the history of a plate of 1 kg and 1 m^2 that faces the Sun."""
+    craft, plate = make_craft(), sensorThermal.SensorThermal()
+    plate.sunInMsg.subscribeTo(planet_message("sun", [sun_au * AU_M, 0.0, 0.0]))
+    plate.stateInMsg.subscribeTo(craft.scStateOutMsg)
+    plate.nHat_B = [1.0, 0.0, 0.0]
+    plate.sensorArea, plate.sensorMass, plate.sensorSpecificHeat = 1.0, 1.0, 890.0
+    plate.sensorAbsorptivity, plate.sensorEmissivity = 0.25, 0.34
+    plate.sensorPowerDraw = 0.0
+    for name, value in settings.items():
+        setattr(plate, name, value)
+    recorder = plate.temperatureOutMsg.recorder()
+    fly(make_simulation(step_s, craft, plate, recorder), 20_000.0)
+    return np.array(recorder.temperature)
+
+
+def balance_temperature(sun_au=1.0, faces=1):
+    kelvin = (1366.0 / sun_au**2 * 0.25 / (faces * 0.34 * 5.670374419e-8)) ** 0.25
+    return kelvin - 273.15
+
+
+def test_a_plate_gets_the_sunlight_of_earth_anywhere() -> None:
+    assert plate_temperatures()[-1] == pytest.approx(balance_temperature())
+    assert plate_temperatures(1.52)[-1] == pytest.approx(balance_temperature())
+    corrected = plate_temperatures(1.52, sensorAbsorptivity=0.25 / 1.52**2)
+    assert corrected[-1] == pytest.approx(balance_temperature(1.52))
+
+
+def test_a_plate_radiates_from_one_face() -> None:
+    both = plate_temperatures(sensorArea=2.0, sensorAbsorptivity=0.125)
+    assert both[-1] == pytest.approx(balance_temperature(faces=2))
+
+
+def test_a_plate_swings_past_a_limit_on_the_step() -> None:
+    kelvin = balance_temperature() + 273.15
+    settling_s = 890.0 / (4 * 0.34 * 5.670374419e-8 * kelvin**3)
+    steady = plate_temperatures(step_s=round(settling_s))
+    assert steady[-1] == pytest.approx(balance_temperature())
+    swinging = plate_temperatures(step_s=round(2.2 * settling_s))
+    assert np.ptp(swinging[-10:]) > 50.0
+    assert plate_temperatures(step_s=round(5 * settling_s))[-1] == -np.inf
+
+
+# Data storage and downlink
+
+
+def test_a_partitioned_store_drops_data_without_a_name() -> None:
+    def stored(name):
+        camera = simpleInstrument.SimpleInstrument()
+        camera.nodeBaudRate, camera.nodeDataName = 100.0, name
+        storage = partitionedStorageUnit.PartitionedStorageUnit()
+        storage.storageCapacity = 550
+        storage.addDataNodeToModel(camera.nodeDataOutMsg)
+        fly(make_simulation(1.0, camera, storage), 10.0)
+        status = storage.storageUnitDataOutMsg.read()
+        return status.storageLevel, status.currentNetBaud
+
+    # The rate still counts what a full or partitioned store turns away.
+    assert stored("photos") == (500.0, 100.0)
+    assert stored("") == (0.0, 100.0)
+
+
+@pytest.mark.parametrize(
+    ("rate", "packet", "left", "sent"),
+    [
+        (-100.0, -1.0, 0.0, 500.0),
+        (-100.0, 1.0, 0.0, 2000.0),
+        (100.0, -1.0, 2500.0, -2000.0),
+    ],
+)
+def test_a_transmitter_takes_negative_sizes(rate, packet, left, sent) -> None:
+    storage = partitionedStorageUnit.PartitionedStorageUnit()
+    storage.storageCapacity = 10_000
+    storage.setDataBuffer(["photos"], [500])
+    transmitter = spaceToGroundTransmitter.SpaceToGroundTransmitter()
+    transmitter.nodeBaudRate, transmitter.packetSize = rate, packet
+    transmitter.addStorageUnitToTransmitter(storage.storageUnitDataOutMsg)
+    access = messaging.AccessMsg().write(messaging.AccessMsgPayload(hasAccess=1))
+    transmitter.addAccessMsgToTransmitter(access)
+    storage.addDataNodeToModel(transmitter.nodeDataOutMsg)
+    recorder = transmitter.nodeDataOutMsg.recorder()
+    fly(make_simulation(1.0, transmitter, storage, recorder), 20.0)
+    assert storage.storageUnitDataOutMsg.read().storageLevel == left
+    assert -np.sum(recorder.baudRate) == sent
+
+
+# Star tracker filter
+
+
+class Tracker(sysModel.SysModel):
+    """Send a spacecraft's true attitude to a filter every few steps."""
+
+    def __init__(self, craft, attitude_filter, *, every, matches_filter) -> None:
+        super().__init__()
+        self.craft, self.filter = craft, attitude_filter
+        self.every, self.matches_filter = every, matches_filter
+        self.count = 0
+        self.attOutMsg = messaging.STAttMsg()
+
+    def UpdateState(self, now_ns: int) -> None:
+        if self.count % self.every == 0:
+            attitude = np.array(self.craft.scStateOutMsg.read().sigma_BN)
+            if self.matches_filter:
+                attitude = self.nearest(attitude)
+            reading = messaging.STAttMsgPayload(
+                timeTag=now_ns, MRP_BdyInrtl=attitude.tolist()
+            )
+            self.attOutMsg.write(reading, now_ns, self.moduleID)
+        self.count += 1
+
+    def nearest(self, attitude: np.ndarray) -> np.ndarray:
+        """Return the MRP set that the filter's estimate is in."""
+        estimate = np.ravel(self.filter.state)[:3]
+        if np.linalg.norm(estimate) > self.filter.switchMag:
+            estimate = RigidBodyKinematics.MRPshadow(estimate)
+        if not attitude.any():
+            return attitude
+        shadow = RigidBodyKinematics.MRPshadow(attitude)
+        return min(attitude, shadow, key=lambda s: np.linalg.norm(s - estimate))
+
+
+def filter_errors(*, every=1, matches_filter=False):
+    """Return errors in angle (rad) and rate (rad/s) over a turn past half a turn."""
+    rate = [0.02, 0.03, 0.04]
+    craft = make_craft(inertia=5 * np.eye(3), omega_BN_BInit=rate)
+    estimator = inertialUKF.inertialUKF()
+    estimator.alpha, estimator.beta, estimator.kappa = 0.02, 2.0, 0.0
+    estimator.switchMag = 1.2
+    estimator.stateInit = [0.0, 0.0, 0.0, *rate]
+    estimator.covarInit = np.diag([0.04] * 3 + [0.004] * 3).ravel().tolist()
+    estimator.qNoise = np.diag([3e-6] * 3 + [3e-8] * 3).ravel().tolist()
+    smoothing = inertialUKF.LowPassFilterData()
+    smoothing.hStep, smoothing.omegCutoff = 0.5, 2.4
+    estimator.gyroFilt = [smoothing] * 3
+    reading = inertialUKF.STMessage()
+    reading.noise = (3e-8 * np.eye(3)).ravel().tolist()
+    estimator.STDatasStruct.STMessages = [reading]
+    estimator.STDatasStruct.numST = 1
+    tracker = Tracker(craft, estimator, every=every, matches_filter=matches_filter)
+    estimator.STDatasStruct.STMessages[0].stInMsg.subscribeTo(tracker.attOutMsg)
+    inertia = (5 * np.eye(3)).ravel().tolist()
+    fixed = (
+        messaging.VehicleConfigMsg().write(
+            messaging.VehicleConfigMsgPayload(ISCPntB_B=inertia)
+        ),
+        messaging.RWArrayConfigMsg().write(messaging.RWArrayConfigMsgPayload()),
+        messaging.RWSpeedMsg().write(messaging.RWSpeedMsgPayload()),
+        messaging.AccDataMsg().write(messaging.AccDataMsgPayload()),
+    )
+    estimator.massPropsInMsg.subscribeTo(fixed[0])
+    estimator.rwParamsInMsg.subscribeTo(fixed[1])
+    estimator.rwSpeedsInMsg.subscribeTo(fixed[2])
+    estimator.gyrBuffInMsg.subscribeTo(fixed[3])
+    truth, estimate = (
+        craft.scStateOutMsg.recorder(),
+        estimator.navStateOutMsg.recorder(),
+    )
+    fly(make_simulation(0.5, craft, tracker, estimator, truth, estimate), 100.0)
+    angles = [
+        4 * np.arctan(np.linalg.norm(RigidBodyKinematics.subMRP(one, other)))
+        for one, other in zip(estimate.sigma_BN, truth.sigma_BN, strict=True)
+    ]
+    rates = np.linalg.norm(
+        np.array(estimate.omega_BN_B) - np.array(truth.omega_BN_B), axis=1
+    )
+    return np.array(angles), rates
+
+
+def test_the_star_tracker_filter_loses_the_attitude_past_half_a_turn() -> None:
+    angles, rates = filter_errors()
+    past = round(np.pi / np.linalg.norm([0.02, 0.03, 0.04]) / 0.5)
+    assert max(angles[: past - 1]) < 1e-3
+    assert max(angles[past:]) > 1.0
+    assert max(rates[past:]) > 0.5
+    angles, rates = filter_errors(matches_filter=True)
+    assert max(angles) < 1e-3
+    assert max(rates[past:]) < 1e-3
+
+
+def test_the_star_tracker_filter_gives_no_rate_between_readings() -> None:
+    _, rates = filter_errors(every=4, matches_filter=True)
+    turning = np.linalg.norm([0.02, 0.03, 0.04])
+    assert rates[41:44] == pytest.approx(turning)
+    assert rates[44] < 0.1 * turning
 
 
 # Momentum dumping and formation control

@@ -256,7 +256,7 @@ def inspect_command(
         typer.Option("--json", help="Emit machine-readable JSON."),
     ] = False,
 ) -> None:
-    """Show the Basilisk structure a script builds, without running its simulation."""
+    """Show the structure a script builds and its known traps, without a full run."""
     report = inspect_scenario(scenario, timeout_seconds=timeout)
     if json_output:
         typer.echo(json.dumps(report, indent=2, sort_keys=True))
