@@ -14,19 +14,16 @@ Read only what the task needs:
 
 - [architecture.md](references/architecture.md): processes, tasks, modules,
   priorities, and messages
-- [scenario-development.md](references/scenario-development.md): creating a
-  scenario, instrumenting it, or running many cases
+- [scenario-development.md](references/scenario-development.md): creating a scenario,
+  finding why it fails, instrumenting it, or running many cases
 - [orbit-propagation.md](references/orbit-propagation.md): initial conditions,
   gravity, moving planets, drag, and burns
 - [attitude-dynamics.md](references/attitude-dynamics.md): turning, reaction
   wheels, magnetic torque bars, thrusters, propellant, joined spacecraft, and hinged bodies
-- [subsystems.md](references/subsystems.md): sensor noise, power, momentum dumping,
-  formation control, and MuJoCo scenes
-- [telemetry.md](references/telemetry.md): recording, exporting, and diagnosing
-  simulation data
+- [subsystems.md](references/subsystems.md): sensor noise, the star tracker filter,
+  power, heat, data and downlink, momentum dumping, formation control, and MuJoCo
+- [telemetry.md](references/telemetry.md): recording and exporting simulation data
 - [verification.md](references/verification.md): checks, tolerances, and claims
-- [debugging.md](references/debugging.md): failed runs, connections, and bad
-  telemetry
 
 ## Workflow
 
@@ -40,7 +37,8 @@ Read only what the task needs:
 3. Make units, frames, central bodies, time conventions, assumptions, and
    excluded effects explicit.
 4. Connect messages and attach recorders before initialization.
-5. Gather the narrowest relevant evidence:
+5. Run `bsk inspect` on every script you write, and answer each trap it names. Then
+   gather the narrowest relevant evidence:
 
 ```bash
 bsk doctor --json
@@ -64,8 +62,5 @@ with source review and run evidence, and do not invent structure or checks.
 - Read scenario output from the returned logs and artifacts, not CLI JSON.
 - Base numerical claims on declared checks, recorded telemetry, or documented
   calculations with justified tolerances.
-- Check finite data, monotonic time, shape, initial conditions, and model-specific
-  invariants.
 - Never infer units or coordinate frames from variable names alone.
 - Treat scenarios as trusted local code because CLI commands execute them.
-- Keep exploratory plots separate from pass/fail checks.

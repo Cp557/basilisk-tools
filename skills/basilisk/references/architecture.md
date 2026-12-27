@@ -30,19 +30,15 @@ bsk inspect scenario.py --json
 ```
 
 This runs any script up to its first `ExecuteSimulation()` and reports what it built.
-Run it before a long simulation, and after a script fails to initialize. Check:
+Run it before a long simulation, and after a script fails to initialize. Read:
 
-- `unscheduled_modules`: created but on no task. An effector here never reads its
-  command, and a recorder stays empty. Modules that another one runs are fine here.
-- `execution_order`: each producer comes before its consumers, and effectors come
-  before the spacecraft.
-- `unlinked_inputs`: a diagnostic, not automatically an error, because many are
-  optional. An unlinked `sunEclipseInMsg`, for example, means no shadow. Check the
-  module's official documentation before connecting one.
-- `stop_time_s` and each `task_period_s`: seconds passed as nanoseconds look tiny.
-
-Read the report's `limitations`: it does not show what the script changes or runs
-later, nor any numeric input, unit, or frame.
+- `traps`: known mistakes that it can see, each with its fix. It stays silent when
+  unsure, so an empty list proves nothing. Fix each one or say why it is meant.
+- `execution_order`: each producer should come before its consumers.
+- `unlinked_inputs` and `unscheduled_modules`: often fine. Many inputs are optional,
+  and one module can run another. Check the module's documentation.
+- `limitations`: what the report cannot tell. It shows no numeric input, unit, or
+  frame, nor anything the script changes or runs later.
 
 ## Sources
 

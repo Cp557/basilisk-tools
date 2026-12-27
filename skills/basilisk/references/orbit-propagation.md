@@ -1,22 +1,9 @@
 # Orbit Propagation
 
-## Declare conventions
-
-For every state or result, identify:
-
-- central body and gravitational parameter;
-- origin and reference frame;
-- meters versus kilometers and seconds versus nanoseconds;
-- radians versus degrees;
-- osculating versus mean elements;
-- included and excluded perturbations.
-
-Basilisk translational states such as `r_BN_N` and `v_BN_N` normally use SI
-values in the inertial `N` frame. Confirm the payload documentation.
-
 ## Initialize an orbit
 
-`orbitalMotion.ClassicElements` fields are `a`, `e`, `i`, `Omega`, `omega`, and
+States such as `r_BN_N` and `v_BN_N` are in meters and seconds in the inertial `N`
+frame. `orbitalMotion.ClassicElements` fields are `a`, `e`, `i`, `Omega`, `omega`, and
 `f`; angles are radians. Convert them with `orbitalMotion.elem2rv(mu, elements)`.
 Distances must match the units of `mu`. Standard Earth data uses m^3/s^2, so a
 7,000 km semi-major axis is `elements.a = 7_000_000.0`, not `7_000`.
@@ -35,8 +22,8 @@ those conditions.
 - Add the gravity bodies to the spacecraft through the factory.
 - For spherical harmonics, use a Basilisk-supported coefficient file and the
   intended maximum degree. Record the filename and degree in outputs.
-- Do not manually add a second copy of an acceleration already supplied by the
-  configured gravity model.
+- A body with no `planetBodyInMsg` sits at the origin, so two without one pull from
+  the same point.
 
 ## Put the planet at the origin
 
