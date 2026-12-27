@@ -4,7 +4,6 @@
   <img src="icon.svg" width="180" alt="Basilisk Tools orbit icon">
 </p>
 
-[![CI](https://github.com/Cp557/basilisk-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/Cp557/basilisk-tools/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Agent-ready tooling for [AVS Basilisk](https://github.com/AVSLab/basilisk), CU

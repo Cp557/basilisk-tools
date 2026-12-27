@@ -56,13 +56,14 @@ def test_release_metadata_is_visible() -> None:
     assert "https://github.com/Cp557/basilisk-tools" in readme
 
 
-def test_ci_runs_tests_lint_format_and_package_build() -> None:
-    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+def test_reference_lists_every_local_check() -> None:
+    reference = (ROOT / "REFERENCE.md").read_text(encoding="utf-8")
 
     for command in (
+        "uv sync --locked",
         "uv run ruff check .",
         "uv run ruff format --check .",
         "uv run pytest",
         "uv build",
     ):
-        assert command in workflow
+        assert command in reference
