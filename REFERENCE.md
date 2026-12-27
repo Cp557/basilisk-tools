@@ -221,7 +221,7 @@ redirected into the run directory.
 `examples/orbit_propagation/vizard.py` records both gravity cases with
 Basilisk's `vizSupport` and registers `point_mass_vizard` and `j2_vizard`
 playback files. Vizard is a separate desktop application and is not required
-for simulation, CI, or numerical verification. V1 supports offline playback,
+for simulation or numerical verification. V1 supports offline playback,
 not live streaming.
 
 ## Skill
@@ -240,13 +240,15 @@ quick validator and `tests/test_skill.py`.
 
 ## Verification commands
 
+Nothing runs on GitHub. Run every command here, on Python 3.11, before merging:
+
 ```bash
+uv sync --locked --all-groups
 uv run ruff check .
 uv run ruff format --check .
 BSK_SUPPORT_DATA_CACHE=.bsk/support-data uv run pytest
 uv build
 ```
 
-Tests require at least 90% statement coverage. CI runs the same lint, format,
-test, and package-build checks on Python 3.11. It caches Basilisk's
-support data, because GitHub sometimes refuses the download.
+Tests require at least 90% statement coverage. The cache keeps Basilisk's support data
+between runs, because GitHub sometimes refuses the download.
